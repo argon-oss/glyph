@@ -82,3 +82,13 @@ Public surface in <layer>/index.ts:
 - **For renderer work**: state the React runtime decision (D1), the synchronous Suspense semantics (D3), and that `react-reconciler` is imported only in `renderer/`.
 - **Reusing a stopped agent**: send a follow-up with the narrowed remaining scope, an explicit call/tool budget, and the stopped state (HEAD, dirty files). Do not restart the whole task in a fresh session with the same vague brief.
 - **Model selection**: quick fixes and mechanical follow-ups run on `routerai/meta/muse-ember-1.1`; heavy design work (new invariants, reconciler semantics, session lifecycle) runs on `routerai/deepseek/deepseek-v4.1-flash-1214@provider=hyperbolic`. Cheap mechanical layers (`dom`, `screen`, `input`) may run on `routerai/tencent/hy4.1-flash@provider=tencent`. The model is set per `subagent` call, not in the brief.
+
+## The lead is the router, not the implementer
+
+The main agent is the brain, team lead and orchestrator: it makes design decisions, writes briefs with the decisions already made, routes each unit of work to the right subagent and model, and owns integration. It does not hand-verify code line by line as its main job: verification is delegated to an independent reviewer subagent (fresh session, read-only scope except its own `test/review/` findings or a written report) that runs the commands from the checklist, probes edge cases, and reports defects with reproductions. The lead reads the report, decides what is a real defect, and sends fixes to the implementer (or a quick-fix agent on `muse-ember-1.1`).
+
+- **Implementer** (one per layer): writes `src/<layer>/**` and `test/<layer>/**` within the brief, commits atomically.
+- **Reviewer** (separate session, different from the implementer): tries to falsify the layer against `AGENTS.md` and the brief's invariants; reproduces each finding with a failing command or minimal snippet; writes nothing outside its report. Heavy layers (`renderer`, `session`, `screen`) get a reviewer on `deepseek-v4.1-flash`; small layers may share a reviewer on `muse-ember-1.1`.
+- **Fixer**: mechanical repairs found by review run on `muse-ember-1.1`, scoped to the failing files and a fixed call budget.
+- The lead verifies only the gate: `git status`, the layer's commits, `npm run typecheck`, `npm test` totals. Any deeper check belongs to the reviewer.
+- Parallelism: independent layers (`screen+frame`, `input` parsers) may run concurrently only when their `index.ts` contracts are frozen by the lead and their ownership paths do not overlap (`dom` then `renderer` are strictly sequential).
