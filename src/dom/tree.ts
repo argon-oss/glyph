@@ -98,5 +98,4 @@ export function removeChild(parent: DOMElement, child: DOMNode): void {
     throw new Error('removeChild: node is not a child of parent')
   }
   detach(child)
-  markDirty(parent)
 }

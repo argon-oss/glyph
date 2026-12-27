@@ -49,8 +49,6 @@ export function markDirty(node: DOMNode): void {
     elementState(current).dirty = true
     current = current.parent
   }
-  if (node.nodeName === '#text') return
-  elementState(node).dirty = true
 }
 
 export function clearDirty(root: DOMElement): boolean {

@@ -9,7 +9,7 @@ import {
   setStyle,
 } from '../../src/dom/index.ts'
 import {LayoutMeasureMode} from '../../src/layout/index.ts'
-import {expandTabs} from '../../src/text/index.ts'
+import {expandTabs, stringWidth} from '../../src/text/index.ts'
 
 function textWith(content: string) {
   const text = createElement('glyph-text')
@@ -23,7 +23,7 @@ function measure(text: ReturnType<typeof createElement>, width: number | undefin
   const w = widthMode === LayoutMeasureMode.Undefined ? undefined : width
   const lines = layoutText(text, w)
   let widest = 0
-  for (const line of lines) widest = Math.max(widest, line.length)
+  for (const line of lines) widest = Math.max(widest, stringWidth(line))
   return {width: widest, height: lines.length}
 }
 
@@ -52,6 +52,21 @@ test('glyph-text measure returns natural size, zero for empty, and line counts',
   assert.deepEqual(measure(textWith('hello\nhi'), 3, LayoutMeasureMode.Exactly), {width: 3, height: 3})
   assert.deepEqual(measure(textWith(''), undefined, LayoutMeasureMode.Undefined), {width: 0, height: 0})
   assert.deepEqual(measure(textWith('a\n'), undefined, LayoutMeasureMode.Undefined), {width: 1, height: 2})
+  assert.deepEqual(measure(textWith('你好'), undefined, LayoutMeasureMode.Undefined), {width: 4, height: 1})
+})
+
+test('wide text measures by cell width through the real layout node', () => {
+  const root = createElement('glyph-root')
+  setStyle(root, {layout: {alignItems: 'flex-start'}})
+  const text = textWith('你好')
+  appendChild(root, text)
+  const rootLayout = root.layout
+  assert.ok(rootLayout !== null)
+  rootLayout.calculateLayout(10, undefined)
+  const textLayout = text.layout
+  assert.ok(textLayout !== null)
+  assert.equal(textLayout.getComputedWidth(), 4)
+  assert.equal(textLayout.getComputedHeight(), 1)
 })
 
 test('layoutText wraps, expands tabs, and handles unbounded widths', () => {
