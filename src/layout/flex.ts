@@ -38,12 +38,14 @@ import type {
   PhysicalAxis,
 } from './types.ts'
 import {
+  applyAspectRatio,
   atMostSize,
   boxModel,
   clampToBounds,
   definiteSize,
   exactSize,
   extent,
+  fixedBorder,
   innerAvailable,
   resolveLength,
   type BoxModel,
@@ -200,20 +202,6 @@ function writeBox(target: LayoutBox, box: LayoutBox): void {
 
 // -- Shared sizing helpers ---------------------------------------------------------
 
-/**
- * Content-box size of a node on an axis that is already decided: an exact
- * constraint wins, then the node's own definite style size. `null` when the
- * axis is content-sized. Min/max bounds and the padding-and-border floor are
- * applied to the border box.
- */
-function fixedInner(constraint: SizeConstraint, box: BoxModel): number | null {
-  if (constraint.mode === 'exact') {
-    return clampToBounds(constraint.value - box.margin, box) - box.pb
-  }
-  const styled = definiteSize(box)
-  return styled === null ? null : styled - box.pb
-}
-
 // -- Leaves --------------------------------------------------------------------
 
 type LeafInput = {
@@ -236,8 +224,15 @@ function layoutLeaf(
 ): NodeSize {
   const widthBox = boxModel(node.style, 'row', ref)
   const heightBox = boxModel(node.style, 'column', ref)
-  const fixedWidth = fixedInner(widthConstraint, widthBox)
-  const fixedHeight = fixedInner(heightConstraint, heightBox)
+  const sized = applyAspectRatio(
+    node.style,
+    widthBox,
+    heightBox,
+    fixedBorder(widthConstraint, widthBox),
+    fixedBorder(heightConstraint, heightBox),
+  )
+  const fixedWidth = sized.width === null ? null : sized.width - widthBox.pb
+  const fixedHeight = sized.height === null ? null : sized.height - heightBox.pb
   const widthInput = leafInput(widthConstraint, widthBox, fixedWidth)
   const heightInput = leafInput(heightConstraint, heightBox, fixedHeight)
 
@@ -280,17 +275,20 @@ function layoutEmpty(
   ref: OwnerRef,
   performLayout: boolean,
 ): NodeSize {
-  const width = emptyAxisSize(boxModel(node.style, 'row', ref), widthConstraint)
-  const height = emptyAxisSize(boxModel(node.style, 'column', ref), heightConstraint)
+  const rowBox = boxModel(node.style, 'row', ref)
+  const colBox = boxModel(node.style, 'column', ref)
+  const sized = applyAspectRatio(
+    node.style,
+    rowBox,
+    colBox,
+    fixedBorder(widthConstraint, rowBox),
+    fixedBorder(heightConstraint, colBox),
+  )
+  // Content size is zero; only min/max bounds and padding/border remain.
+  const width = sized.width ?? clampToBounds(rowBox.pb, rowBox)
+  const height = sized.height ?? clampToBounds(colBox.pb, colBox)
   if (performLayout) writeBox(node.computed, {left: node.computed.left, top: node.computed.top, width, height})
   return {width, height}
-}
-
-function emptyAxisSize(box: BoxModel, constraint: SizeConstraint): number {
-  const fixed = fixedInner(constraint, box)
-  if (fixed !== null) return fixed + box.pb
-  // Content size is zero; only min/max bounds and padding/border remain.
-  return clampToBounds(box.pb, box)
 }
 
 // -- Containers ----------------------------------------------------------------------
@@ -311,8 +309,19 @@ function layoutContainer(
   const crossBox = mainRow ? colBox : rowBox
   const mainConstraint = mainRow ? widthConstraint : heightConstraint
   const crossConstraint = mainRow ? heightConstraint : widthConstraint
-  const fixedMain = fixedInner(mainConstraint, mainBox)
-  const fixedCross = fixedInner(crossConstraint, crossBox)
+  const sized = applyAspectRatio(
+    style,
+    rowBox,
+    colBox,
+    mainRow ? fixedBorder(mainConstraint, mainBox) : fixedBorder(crossConstraint, crossBox),
+    mainRow ? fixedBorder(crossConstraint, crossBox) : fixedBorder(mainConstraint, mainBox),
+  )
+  // Both axes are definite in the container's own flow; the ratio only fills
+  // in an axis that neither the constraint nor the style made definite.
+  const mainBorderSize = mainRow ? sized.width : sized.height
+  const crossBorderSize = mainRow ? sized.height : sized.width
+  const fixedMain = mainBorderSize === null ? null : mainBorderSize - mainBox.pb
+  const fixedCross = crossBorderSize === null ? null : crossBorderSize - crossBox.pb
 
   const ctx: Context = {
     style,

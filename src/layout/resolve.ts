@@ -122,6 +122,41 @@ export function definiteSize(box: BoxModel): number | null {
 }
 
 /**
+ * Border-box size of a node when its constraint or style makes `axis`
+ * definite, clamped into `[min, max]` and floored at padding+border; `null`
+ * when the axis is content-sized. An exact constraint wins over style.
+ */
+export function fixedBorder(constraint: SizeConstraint, box: BoxModel): number | null {
+  if (constraint.mode === 'exact') return clampToBounds(constraint.value - box.margin, box)
+  return definiteSize(box)
+}
+
+/**
+ * Derive the missing border-box axis from `style.aspectRatio` (width / height).
+ * One pass: the definite axis is kept, the missing axis is derived and clamped
+ * into its own min/max bounds and padding-and-border floor; the definite axis
+ * is not revisited after that clamp. Both definite means explicit sizes win;
+ * neither definite means the ratio has no effect and content decides.
+ */
+export function applyAspectRatio(
+  style: NodeStyle,
+  rowBox: BoxModel,
+  colBox: BoxModel,
+  width: number | null,
+  height: number | null,
+): {width: number | null; height: number | null} {
+  const ratio = style.aspectRatio
+  if (ratio === null) return {width, height}
+  if (width !== null && height === null) {
+    return {width, height: clampToBounds(ratio === 0 ? 0 : width / ratio, colBox)}
+  }
+  if (height !== null && width === null) {
+    return {width: clampToBounds(height * ratio, rowBox), height}
+  }
+  return {width, height}
+}
+
+/**
  * Inner (content-box) extent available under a constraint, clamped into the
  * node's min/max bounds and floored at zero. `null` when the constraint is
  * undefined.
