@@ -71,5 +71,7 @@ test('stylesEqual reports differences in any single attribute', () => {
   for (const variation of variations) {
     assert.equal(stylesEqual(base, variation), false)
   }
-  assert.equal(stylesEqual(variations[0] as TextStyle, {...base, fg: {type: 'named', name: 'red'}}), true)
+  const red = variations[0]
+  assert.ok(red !== undefined)
+  assert.equal(stylesEqual(red, {...base, fg: {type: 'named', name: 'red'}}), true)
 })
