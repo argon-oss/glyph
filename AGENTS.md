@@ -225,11 +225,26 @@ The API is designed fresh — not source-compatible with `ink`. Migration mappin
 
 ## Dependencies
 
-Allowed at runtime: `react` only.
+Allowed at runtime: `react` only, as a **peer** dependency. No `dependencies` field in `package.json` is allowed; the published package must install nothing.
 
-Dev-time allowed: TypeScript, a test runner, type definitions for Node. No runtime package may be added to `dependencies`.
+Dev-time allowed: `typescript`, `@types/node`, `@types/react`, `react` (for tests). Version ranges are never used in `package.json`; every version is exact and the lockfile pins the full graph.
 
-If a need looks like "just use a library", the answer is to implement it in `src/` with a test. Notable replacements already decided:
+If a need looks like "just use a library", the answer is to implement it in `src/` with a test.
+
+### Supply-chain invariant
+
+`npm run audit:deps` proves, on every run and before publish, that:
+
+1. the lockfile graph equals the reviewed set — adding any package fails the audit until `scripts/audit-deps.mjs` is edited in the same commit;
+2. every package resolves to `https://registry.npmjs.org/` and carries a `sha512` integrity hash;
+3. no package has an install script (`hasInstallScript`), optional dependencies, bundled dependencies, or a nested `node_modules/` copy;
+4. every package's own dependencies are already in the allowlist — no transitive surprise can enter.
+
+This is reinforced by repository settings: `.npmrc` sets `ignore-scripts=true` (a compromised package's `postinstall` never executes) and `save-exact=true`; `publishConfig` sets `provenance: true` so the published tarball is tied to this repository and commit. `prepublishOnly` runs the audit, typecheck, tests, and build — nothing is published from an unverified tree.
+
+Do not add scripts that shell out to remote resources, and do not fetch tarballs directly. A new package is a reviewed change to the allowlist with a one-line reason, not an `npm install`.
+
+Notable replacements already decided:
 
 | Need | Replaced package | Goes to |
 |---|---|---|

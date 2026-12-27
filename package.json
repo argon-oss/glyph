@@ -13,18 +13,25 @@
 	"files": [
 		"dist"
 	],
+	"publishConfig": {
+		"access": "public",
+		"provenance": true,
+		"registry": "https://registry.npmjs.org/"
+	},
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"test": "node --test \"test/**/*.test.ts\"",
-		"typecheck": "tsc -p tsconfig.json"
+		"typecheck": "tsc -p tsconfig.json",
+		"audit:deps": "node scripts/audit-deps.mjs",
+		"prepublishOnly": "npm run audit:deps && npm run typecheck && npm test && npm run build"
 	},
 	"peerDependencies": {
 		"react": "^19.0.0"
 	},
 	"devDependencies": {
-		"@types/node": "^24.0.0",
-		"@types/react": "^19.0.0",
-		"react": "^19.0.0",
-		"typescript": "^5.9.0"
+		"@types/node": "24.19.5",
+		"@types/react": "19.3.4",
+		"react": "19.3.1",
+		"typescript": "5.9.3"
 	}
 }
