@@ -235,14 +235,86 @@ export type LayoutBox = {
 /** What the flex engine needs to read and write on a node. */
 export interface LayoutInternals {
   readonly style: NodeStyle
-  readonly children: LayoutInternals[]
-  measure: LayoutMeasureFunc | null
-  /** Raw (unrounded) box produced by the engine. */
+  readonly children: readonly LayoutInternals[]
+  readonly measure: LayoutMeasureFunc | null
+  /** Raw (unrounded) box produced by the engine, relative to the parent. */
   readonly computed: LayoutBox
   /** Integer cell box exposed by the computed getters. */
   readonly rounded: LayoutBox
-  /** True while the node is part of a live layout tree. */
-  readonly alive: boolean
+}
+
+/**
+ * The public seam of the layout layer: a mutable tree node with style
+ * setters, a stateless `calculateLayout`, and computed getters. An alternative
+ * engine can implement this interface and be swapped in.
+ */
+export interface LayoutNode {
+  // Tree
+  insertChild(child: LayoutNode, index: number): void
+  removeChild(child: LayoutNode): void
+  getChildCount(): number
+  getParent(): LayoutNode | null
+
+  // Layout computation
+  /** Lay out the tree under the given available size; either axis may be omitted. */
+  calculateLayout(width?: number, height?: number): void
+  setMeasureFunc(fn: LayoutMeasureFunc): void
+  unsetMeasureFunc(): void
+  /** Accepted for interface compatibility: layout is stateless, so nothing is cached. */
+  markDirty(): void
+
+  // Computed values, in whole cells; zero before the first calculateLayout.
+  getComputedLeft(): number
+  getComputedTop(): number
+  getComputedWidth(): number
+  getComputedHeight(): number
+  getComputedBorder(edge: LayoutEdge): number
+  getComputedPadding(edge: LayoutEdge): number
+
+  // Declarative style input; omitted properties keep their current values.
+  setStyle(style: LayoutStyle): void
+
+  // Style setters: one per flexbox property.
+  setWidth(value: number): void
+  setWidthPercent(value: number): void
+  setWidthAuto(): void
+  setHeight(value: number): void
+  setHeightPercent(value: number): void
+  setHeightAuto(): void
+  setMinWidth(value: number): void
+  setMinWidthPercent(value: number): void
+  setMinHeight(value: number): void
+  setMinHeightPercent(value: number): void
+  setMaxWidth(value: number): void
+  setMaxWidthPercent(value: number): void
+  setMaxHeight(value: number): void
+  setMaxHeightPercent(value: number): void
+  setFlexDirection(direction: LayoutFlexDirection): void
+  setFlexGrow(value: number): void
+  setFlexShrink(value: number): void
+  setFlexBasis(value: number): void
+  setFlexBasisPercent(value: number): void
+  setFlexBasisAuto(): void
+  setFlexBasisContent(): void
+  setFlexWrap(wrap: LayoutWrap): void
+  setAlignItems(align: LayoutAlign): void
+  setAlignSelf(align: LayoutAlign): void
+  setJustifyContent(justify: LayoutJustify): void
+  setDisplay(display: LayoutDisplay): void
+  getDisplay(): LayoutDisplay
+  setPositionType(type: LayoutPositionType): void
+  setPosition(edge: LayoutEdge, value: number): void
+  setPositionPercent(edge: LayoutEdge, value: number): void
+  setPositionAuto(edge: LayoutEdge): void
+  setOverflow(overflow: LayoutOverflow): void
+  setMargin(edge: LayoutEdge, value: number): void
+  setPadding(edge: LayoutEdge, value: number): void
+  setBorder(edge: LayoutEdge, value: number): void
+  setGap(gutter: LayoutGutter, value: number): void
+
+  // Lifecycle
+  free(): void
+  freeRecursive(): void
 }
 
 const AUTO_LENGTH: Length = {kind: 'auto'}
