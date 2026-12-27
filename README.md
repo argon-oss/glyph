@@ -108,11 +108,16 @@ Each layer depends only on the ones before it. See [AGENTS.md](./AGENTS.md) for 
 
 ```sh
 npm install
-npm test          # unit + golden tests
+npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free graph
+npm test             # unit + golden tests
 npm run typecheck
 ```
 
 Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes.
+
+## Supply chain
+
+`glyph` ships zero runtime dependencies (`react` is a peer). The dev graph is six packages, exact-pinned, registry-only, integrity-hashed, and free of install scripts. `npm run audit:deps` fails if any of those conditions stops holding, and `prepublishOnly` runs it before every publish. Adding a dependency is a reviewed edit to the allowlist in `scripts/audit-deps.mjs`, not an `npm install`.
 
 ## License
 
