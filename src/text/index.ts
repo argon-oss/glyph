@@ -6,6 +6,7 @@
  */
 
 export type {TextWrapMode} from './types.ts'
+export {styleToSgr, type SgrEmission} from './sgr.ts'
 export {expandTabs} from './tabstops.ts'
 export {stringWidth} from './width.ts'
 export {wrapText} from './wrap.ts'
