@@ -6,6 +6,9 @@
  *   the old one first, so moving a subtree keeps exactly one parent link.
  * - `parent.layout.children` mirrors the DOM children that own a layout node,
  *   in document order with the same insertion index.
+ * - A `glyph-text` element can only contain text, `glyph-virtual-text` and
+ *   `glyph-link` children; inserting a layout-owning child is rejected before
+ *   any mutation, so a failed insertion leaves the whole tree unchanged.
  * - No cycles: an ancestor cannot become a child of its own descendant.
  * - Every structural change marks the inserted or removed subtree dirty along
  *   its ancestor chain.
@@ -51,13 +54,22 @@ function detach(node: DOMNode): void {
   markDirty(oldParent)
 }
 
+function assertInsertable(parent: DOMElement, child: DOMNode): void {
+  if (parent.nodeName !== 'glyph-text') return
+  if (child.nodeName === '#text' || child.layout === null) return
+  throw new Error(
+    'Cannot insert a layout element into glyph-text: a glyph-text element can only contain text, glyph-virtual-text and glyph-link',
+  )
+}
+
 function insert(parent: DOMElement, child: DOMNode, before: DOMNode | null): void {
+  assertInsertable(parent, child)
   if (child === before) return
   if (child.nodeName !== '#text' && isDescendant(child, parent)) {
     throw new Error('Cannot insert an ancestor into its own descendant')
   }
-  const beforeIndex = before === null ? -1 : layoutIndexBefore(parent, before)
   detach(child)
+  const beforeIndex = before === null ? -1 : layoutIndexBefore(parent, before)
   const state = elementState(parent)
   const domIndex = before === null
     ? state.children.length
