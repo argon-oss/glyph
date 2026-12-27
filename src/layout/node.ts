@@ -320,6 +320,10 @@ export class LayoutNodeImpl implements LayoutNode, LayoutInternals {
     this.apply({height: 'auto'})
   }
 
+  setAspectRatio(value: number): void {
+    this.apply({aspectRatio: nonNegative(value, 'setAspectRatio')})
+  }
+
   setMinWidth(value: number): void {
     this.apply({minWidth: nonNegative(value, 'setMinWidth')})
   }

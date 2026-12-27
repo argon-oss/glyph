@@ -221,6 +221,7 @@ test('insertChild and removeChild reject foreign LayoutNode implementations', ()
     setHeight() {},
     setHeightPercent() {},
     setHeightAuto() {},
+    setAspectRatio() {},
     setMinWidth() {},
     setMinWidthPercent() {},
     setMinHeight() {},

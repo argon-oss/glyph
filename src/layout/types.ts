@@ -154,6 +154,8 @@ export type LayoutStyle = {
   readonly flexBasis?: LayoutBasis
   readonly width?: LayoutDimension
   readonly height?: LayoutDimension
+  /** Border-box width / height ratio; derives the one axis that is not definite. */
+  readonly aspectRatio?: number
   readonly minWidth?: LayoutDimension
   readonly minHeight?: LayoutDimension
   readonly maxWidth?: LayoutDimension
@@ -206,6 +208,8 @@ export type NodeStyle = {
   flexBasis: FlexBasis
   width: Length
   height: Length
+  /** Width / height ratio for the border box, or null when unset. */
+  aspectRatio: number | null
   minWidth: Length
   minHeight: Length
   maxWidth: Length
@@ -281,6 +285,7 @@ export interface LayoutNode {
   setHeight(value: number): void
   setHeightPercent(value: number): void
   setHeightAuto(): void
+  setAspectRatio(value: number): void
   setMinWidth(value: number): void
   setMinWidthPercent(value: number): void
   setMinHeight(value: number): void
@@ -337,6 +342,7 @@ export function defaultNodeStyle(): NodeStyle {
     flexBasis: AUTO_LENGTH,
     width: AUTO_LENGTH,
     height: AUTO_LENGTH,
+    aspectRatio: null,
     minWidth: AUTO_LENGTH,
     minHeight: AUTO_LENGTH,
     maxWidth: AUTO_LENGTH,

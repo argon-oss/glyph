@@ -181,6 +181,7 @@ type ValidatedStyle = {
   readonly rowGap: number | undefined
   readonly columnGap: number | undefined
   readonly basis: FlexBasis | undefined
+  readonly aspectRatio: number | undefined
   readonly lengths: ReadonlyMap<LengthKey, Length>
   readonly margin: EdgeInputs
   readonly padding: EdgeInputs
@@ -238,6 +239,7 @@ function validateStyle(input: LayoutStyle): ValidatedStyle {
     rowGap: optionalNonNegative(input.rowGap, 'rowGap'),
     columnGap: optionalNonNegative(input.columnGap, 'columnGap'),
     basis: input.flexBasis === undefined ? undefined : parseBasis(input.flexBasis, 'flexBasis'),
+    aspectRatio: optionalNonNegative(input.aspectRatio, 'aspectRatio'),
     lengths,
     margin,
     padding,
@@ -268,6 +270,7 @@ export function applyStyle(style: NodeStyle, input: LayoutStyle): boolean {
   assign('justifyContent', input.justifyContent)
   assign('flexGrow', next.flexGrow)
   assign('flexShrink', next.flexShrink)
+  assign('aspectRatio', next.aspectRatio)
   if (next.basis !== undefined && !sameBasis(style.flexBasis, next.basis)) {
     style.flexBasis = next.basis
     changed = true

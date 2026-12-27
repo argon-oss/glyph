@@ -46,6 +46,7 @@ test('applyStyle() starts from column, nowrap, stretch, non-flexing defaults', (
   assert.equal(style.positionType, 'relative')
   assert.equal(style.display, 'flex')
   assert.equal(style.overflow, 'visible')
+  assert.equal(style.aspectRatio, null)
 })
 
 test('applyStyle() reports whether anything changed', () => {
@@ -82,6 +83,8 @@ test('applyStyle() rejects invalid input without mutating the style', () => {
   assert.throws(() => applyStyle(style, {paddingX: Number.NaN}), /paddingX: expected a finite/)
   assert.throws(() => applyStyle(style, {flexGrow: -0.5}), /flexGrow: expected a non-negative/)
   assert.throws(() => applyStyle(style, {gap: Number.POSITIVE_INFINITY}), /gap: expected a finite/)
+  assert.throws(() => applyStyle(style, {aspectRatio: -1}), /aspectRatio: expected a non-negative/)
+  assert.throws(() => applyStyle(style, {aspectRatio: Number.NaN}), /aspectRatio: expected a finite/)
   assert.throws(() => applyStyle(style, {width: 5, height: -1}), /height: expected a non-negative/)
   assert.deepEqual(style.width, {kind: 'auto'})
   assert.deepEqual(style.padding, {top: 0, right: 0, bottom: 0, left: 0})
