@@ -417,7 +417,10 @@ function flexBaseOf(ctx: Context, child: LayoutInternals, mainBox: BoxModel, ali
   }
   // Content sizing: measure the subtree under the constraints it would
   // inherit if its main size were auto. `flex-basis: content` ignores the
-  // item's own main size property, so measure a view without it.
+  // item's own main size property, so measure a view without it. Content-based
+  // bases are max-content, as in css-flexbox-1 §9.2: a growing container
+  // whose content is wider than its share needs `flex-basis: 0` to take only
+  // the remaining space.
   const content =
     basis.kind === 'content'
       ? styleView(child, {
@@ -504,21 +507,19 @@ function lineFlexBase(ctx: Context, hypothetical: number): number {
  */
 function resolveMain(ctx: Context, lines: Line[]): number {
   let widest = 0
-  let shared = 0
   for (const line of lines) {
     const gaps = ctx.gapMain * Math.max(0, line.items.length - 1)
     const flexBase = lineFlexBase(ctx, sumHypothetical(line.items, ctx.gapMain))
     resolveFlexibleLengths(line.items, flexBase, gaps)
     line.inner = flexBase
-    shared = flexBase
     justifyLine(ctx, line)
     const span = sumResolved(line.items, ctx.gapMain)
     if (span > widest) widest = span
   }
   if (ctx.fixedMain !== null) return ctx.fixedMain
-  // An at-most main axis is bounded by its budget even when lines wrap.
-  if (ctx.mainMode === 'at-most') return shared
   // A content-sized main axis is the widest line's result, clamped by min/max.
+  // An at-most bound is available space, not a maximum: content that does not
+  // fit overflows rather than being squashed.
   return clampToBounds(widest + ctx.mainBox.pb, ctx.mainBox) - ctx.mainBox.pb
 }
 
@@ -730,10 +731,8 @@ function resolveInnerCross(ctx: Context, lines: Line[], singleFixed: boolean): n
   if (ctx.fixedCross !== null) return ctx.fixedCross
   let total = ctx.gapCross * Math.max(0, lines.length - 1)
   for (const line of lines) total += line.crossSize
-  const raw = ctx.crossMode === 'at-most' && ctx.availCross !== null
-    ? Math.min(total, ctx.availCross)
-    : total
-  const inner = clampToBounds(raw + ctx.crossBox.pb, ctx.crossBox) - ctx.crossBox.pb
+  // An at-most bound is available space: content that does not fit overflows.
+  const inner = clampToBounds(total + ctx.crossBox.pb, ctx.crossBox) - ctx.crossBox.pb
   if (!singleFixed && !ctx.axes.wrap && lines.length === 1) {
     const only = lines[0]
     if (only !== undefined) only.crossSize = inner

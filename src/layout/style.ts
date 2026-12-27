@@ -216,6 +216,8 @@ const LENGTH_KEYS: readonly LengthKey[] = [
   'left',
 ]
 
+const INSET_KEYS: ReadonlySet<LengthKey> = new Set<LengthKey>(['top', 'right', 'bottom', 'left'])
+
 function validateStyle(input: LayoutStyle): ValidatedStyle {
   const optionalNonNegative = (
     value: number | undefined,
@@ -224,7 +226,13 @@ function validateStyle(input: LayoutStyle): ValidatedStyle {
   const lengths = new Map<LengthKey, Length>()
   for (const key of LENGTH_KEYS) {
     const value = input[key]
-    if (value !== undefined) lengths.set(key, parseLength(value, key))
+    if (value === undefined) continue
+    const parsed = parseLength(value, key)
+    // Sizes cannot be negative; positioning insets may be.
+    if (parsed.kind === 'points' && parsed.value < 0 && !INSET_KEYS.has(key)) {
+      throw new RangeError(`${key}: expected a non-negative number, got ${parsed.value}`)
+    }
+    lengths.set(key, parsed)
   }
   const margin = edgeInputsOf(input, 'margin')
   const padding = edgeInputsOf(input, 'padding')
