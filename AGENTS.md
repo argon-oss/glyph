@@ -1,0 +1,323 @@
+# glyph
+
+A terminal UI engine for React, built from first principles with one dependency: `react`.
+
+> Status: design phase. This document describes the target architecture and the rules the codebase is held to. No implementation exists yet.
+
+## Principles
+
+1. **One dependency.** Runtime dependencies are limited to `react`. Everything else — ANSI parsing, text measurement, line wrapping, flex layout, color emission, key parsing — is our code, in this repository.
+2. **The terminal is the only output.** `glyph` writes bytes to a stream and reads bytes from a stream. It never inspects the caller's process, environment, or framework. No imports from host internals (`src/*`), no globals other than the explicitly declared ones.
+3. **Immutability at the boundaries.** The termio parser, text measurement, and layout engine are pure or locally stateful. Frames are values: `Frame` goes in, `Patch[]` comes out, `Screen` is derived. Side effects live only in the session layer.
+4. **Composable layers, no cycles.** Each layer talks only to the layer below it. Dependencies flow downward; the public entry points are the only place that wires layers together.
+5. **Tested by evidence.** ANSI in → frames out. Every terminal protocol feature has a golden test. No feature is "done" until a test demonstrates it.
+6. **Clean from the first line.** Code is written to be read as a specification. A workaround, a special case, or a swallow-and-continue is a defect even if every test is green. The contract below is binding, not aspirational.
+
+## Clean code contract
+
+Language models drift toward locally plausible, globally wrong code: patches for symptoms, special cases for the test at hand, defensive `try/catch`, flags that turn one function into two. This repository is organized against that drift. The rules below are not style preferences.
+
+### Before writing code
+
+- **State the invariant first.** One or two sentences: what must always hold, and where it is enforced. If it cannot be stated, the design is not ready.
+- **Types before bodies.** Define the data shapes and the boundary of each function before implementing it. If an existing type does not fit, change the type — do not widen it with `any`, optional fields, or flags.
+- **One change, one reason.** Every edit answers a single question. An unrelated cleanup is a separate change.
+- **Design from the boundary.** A problem is fixed at the layer that owns the invariant, never at the layer where it happened to surface.
+- **Falsification first.** For any non-trivial change, decide what observation would prove it wrong before running anything.
+
+### Banned patterns
+
+These are defects. There is no acceptable variant of them in this repository.
+
+- Fixing a symptom while leaving the cause. If the same failure class can recur next week, the change is incomplete.
+- Special-casing an input, a terminal, a test fixture, or a platform to make an expected result appear.
+- `try/catch` that swallows an error, logs and continues, or exists "just in case". Catch only what is expected and can be handled; rethrow everything else with context.
+- `@ts-ignore`, `@ts-expect-error`, `as any`, `as unknown as`, and non-null assertions used to silence the type checker. Fix the type, or narrow the value explicitly.
+- Magic sleeps, timer guesses, or retry loops around deterministic failures. Ordering comes from the protocol; if it cannot, make the ordering explicit in the design.
+- Boolean flag parameters that switch a function between two behaviors. Use two functions, or a discriminated-union option.
+- Back channels between layers: importing another layer's internal state, mutating shared objects from afar, or reaching around the public interface.
+- Optional parameters, exported helpers, and re-exports that exist for exactly one caller.
+- Identifiers or comments containing "hack", "workaround", "compat", "legacy", "for now", "fixme". They mark a design that has not been finished.
+- Dead code, commented-out code, unreachable branches, TODOs without an owner and a trigger condition.
+- Copy-paste with small edits. Extract the shared rule or write the two cases deliberately.
+- Comments that narrate what the code does. Comments state *why* and the invariant.
+- Silent fallbacks: defaults for values that must be present, `??` / `||` chains papering over missing state.
+
+### Required patterns
+
+- **Pure where possible.** Parsing, measurement, layout, diffing, and serialization take inputs and return outputs. State lives in an explicit object, passed in, never in a module-level variable.
+- **Total functions at the boundaries.** Parsers and decoders return a domain result (value or typed error), never throw for expected input. Exhaustive `switch` over every union member; the compiler proves completeness.
+- **Invariants at the boundary.** Validate once where data enters the system, then trust the type inside.
+- **Errors carry the chain.** Wrap with context and preserve the original cause. A failure is either handled at the layer that can handle it or propagated.
+- **Resource ownership is explicit.** Whoever opens a listener, timer, or subscription closes it on every path, including cancellation and error.
+- **Small units.** A function that needs a section header inside its body is two functions. A file that needs a table of contents is two files.
+- **Every behavior has a test.** A test names the invariant it proves. Golden fixtures are the specification for terminal behavior; a snapshot never legitimizes output nobody reasoned about.
+- **Tests never bend production code.** No test-only branches, exports, or flags. If code must expose something for a test, the seam is wrong.
+
+### Stop rule
+
+Two failed attempts at the same fix means the hypothesis was wrong. Stop editing. Re-read the failing code and the error from scratch, challenge the assumption, and write a minimal reproduction. Do not try variations of a known-failed edit.
+
+## Reference material carries the same standard
+
+The reference implementation in `../ink-proprietarnii/` (and its `РАЗБОР.md`) is evidence of **what** the old system does, never a template for **how** glyph is built. Where the reference is a consequence of its history — compiler output, host imports, module-level state, stubs, product-specific constants — glyph does not reproduce it. When the reference and this contract disagree, this contract wins; when the reference shows a behavior worth keeping, glyph re-derives it from an invariant and a test.
+
+A specific piece of reference code is never copied. It is read, its behavior is named as an invariant, and the invariant is implemented from scratch with a test that the old code would also satisfy.
+
+### Definition of done
+
+A slice is done only when all of these hold, verified in this order:
+
+1. The invariant is written down and the code enforces it at the stated boundary.
+2. The full test suite and type check pass with real output.
+3. Self-review as a stranger: explain every line, delete anything that cannot be explained, confirm nothing exists only for a specific input.
+4. No item from the banned list is present; no dependency was added beyond `react`.
+5. The behavior is covered by a test that would fail without the change.
+
+## Architecture
+
+```
+src/
+  termio/        ANSI/VT parser: bytes -> semantic actions (SGR, CSI, OSC, DCS, ESC)
+  text/          grapheme & width measurement, wrapping, bidi, tab stops, SGR emission
+  layout/        flex layout engine (own implementation, no Yoga)
+  dom/           element tree, attributes, styles, dirty propagation
+  renderer/      React reconciler host config -> dom/
+  screen/        cell grid, char/hyperlink interning, diffing, patches
+  frame/         frame model, screen-to-ANSI serialization, flicker control
+  input/         key/mouse/paste parsing, event dispatch, focus, selection, hit testing
+  components/    Box, Text, ScrollBox, Button, Link, App, contexts
+  hooks/         useInput, useApp, useSelection, useTerminalViewport, ...
+  session.ts     render / createRoot / instances; owns streams and lifecycle
+  index.ts       public API surface
+```
+
+### Module boundary rule (binding)
+
+Each layer has a directory and an `index.ts` that is its **entire** public surface. Outside a layer, import only from that `index.ts`; an import that reaches into `layer/other.ts` from a different layer is a violation. Inside a layer, files import each other freely.
+
+- A layer depends only on layers listed below it in the diagram. `termio` depends on nothing. `text` depends on `termio`. `layout` depends on nothing shaped like a terminal. Cycles are never allowed, not even through `index.ts`.
+- Shared terminology lives in the layer that owns the concept. If two layers need the same type, it belongs to the lower one. Duplicating a type to avoid an import is a defect.
+- The public package surface is `src/index.ts` and nothing else.
+
+### Source conventions
+
+- Relative imports carry the `.ts`/`.tsx` extension (the repo runs ESM TypeScript directly under Node's type stripping and `tsc` rewrites extensions on build).
+- Tests live in the top-level `test/` directory, mirroring `src/` (`test/termio/...`), and are named `*.test.ts`. Do not put tests inside `src/`.
+- Use `node:test` and `node:assert/strict` only. No test framework dependency.
+- `tsconfig.json` is strict with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `erasableSyntaxOnly`. Code must compile with no errors and no suppression comments.
+- Commands: `npm test`, `npm run typecheck`, `npm run build`.
+
+### Layer interface contracts
+
+These are stable names the rest of the repository is being written against. Implement them as written; add to them freely, never rename them without updating every consumer.
+
+#### `termio` — `src/termio/index.ts`
+
+```ts
+export type Color =
+  | {readonly type: 'default'}
+  | {readonly type: 'named'; readonly name: NamedColor}          // 16 ANSI names
+  | {readonly type: 'indexed'; readonly index: number}            // 0..255
+  | {readonly type: 'rgb'; readonly r: number; readonly g: number; readonly b: number}
+
+export type UnderlineStyle = 'none' | 'single' | 'double' | 'curly' | 'dotted' | 'dashed'
+export type TextStyle = {
+  readonly fg: Color
+  readonly bg: Color
+  readonly bold: boolean
+  readonly dim: boolean
+  readonly italic: boolean
+  readonly underline: UnderlineStyle
+  readonly blink: boolean
+  readonly inverse: boolean
+  readonly hidden: boolean
+  readonly strikethrough: boolean
+  readonly overline: boolean
+}
+export function defaultStyle(): TextStyle
+export function stylesEqual(a: TextStyle, b: TextStyle): boolean
+
+export type Action = /* discriminated union on `type`, exhaustive switch required */
+  | {readonly type: 'text'; readonly text: string; readonly style: TextStyle}
+  | {readonly type: 'cursor'; /* CUU/CUD/CUF/CUB/CNL/CPL/CHA/CUP/HVP/VPA/SCORC */ readonly direction: CursorDirection; readonly count: number}
+  | {readonly type: 'erase'; readonly target: 'display' | 'line' | 'scrollback'; ...}
+  | {readonly type: 'scroll'; readonly direction: 'up' | 'down'; readonly count: number}
+  | {readonly type: 'region'; readonly top: number; readonly bottom: number}   // DECSTBM
+  | {readonly type: 'mode'; readonly mode: number; readonly enabled: boolean}  // DEC private modes
+  | {readonly type: 'sgr'; readonly params: string}
+  | {readonly type: 'link'; readonly uri: string; readonly params: string}
+  | {readonly type: 'title'; readonly kind: 'window' | 'icon'; readonly text: string}
+  | {readonly type: 'tabstatus'; ...}
+  | {readonly type: 'reset'}
+  | {readonly type: 'bell'}
+  | {readonly type: 'unknown'; readonly sequence: string}
+
+export interface Parser {
+  readonly style: TextStyle
+  reset(): void
+  feed(input: string): Action[]
+}
+export class StreamingParser implements Parser { constructor(); ... }   // incremental across chunks
+export function createParser(): Parser
+```
+
+`TextStyle` is the canonical style type for the whole repository: later layers import it from `termio` rather than defining their own. The concrete `Action` variants are the implementer's to finish; the rule is that every variant the parser can emit is in the union and the union is exhaustive.
+
+#### Cross-layer types
+
+- Geometry (`Point`, `Size`, `Rectangle`, `Edges`) lives in `src/layout/geometry.ts` and is exported from `src/layout/index.ts`. `termio` and `text` do not need it. `screen` and `frame` import it from `layout`.
+- `text` exports from `src/text/index.ts`: `stringWidth(text: string): number`, `wrapText(text: string, width: number, mode: TextWrapMode): string`, `expandTabs(text: string, width?: number): string`, `reorderBidi(...)`. The wrapped representation is structured (`StyledSegment`), not ANSI strings.
+- `layout` exports `createLayoutNode()` and the `LayoutNode` interface. The interface is defined by the implementer from the properties `glyph` exposes; it must cover the `Styles` surface listed in `README`/`AGENTS` (`flexDirection`, `flexWrap`, `alignItems`, `justifyContent`, `gap`, margins, padding, borders, absolute positioning, min/max, percentages). No Yoga dependency.
+
+
+### Layers
+
+#### 1. `termio/` — the terminal parser
+
+Streaming, semantic parser for the terminal byte stream. Input is `string | Uint8Array` chunks; output is a sequence of actions, not tokens.
+
+- **Owns:** SGR (`sgr.ts`), CSI (`csi.ts`), OSC (`osc.ts`, incl. hyperlinks, titles, clipboard, DECRQM), DEC (`dec.ts`), ESC (`esc.ts`), tokenizer and streaming `Parser`.
+- **Guarantees:** incremental feeding; state survives across chunks; unknown sequences are surfaced, never dropped silently; malformed input never throws — it yields an error action.
+- **Does not:** know about the DOM, React, or the screen.
+
+#### 2. `text/` — measurement and emission
+
+- `stringWidth`: grapheme clusters, East Asian wide, emoji sequences, combining marks. Own tables, generated from Unicode data files checked into the repo.
+- `wrapText`: word/char/truncate modes, wide-char aware, ANSI-agnostic (operates on styled segments, not escape strings).
+- `bidi`: UAX#9 reordering for RTL runs.
+- `tabstops`: tab expansion against stop columns.
+- `sgr`: converting structured `TextStyle` into escape sequences.
+
+#### 3. `layout/` — flex layout
+
+A flexbox engine covering the subset `glyph` exposes: direction, wrap, grow/shrink/basis, alignment, justify, gaps, padding/margin/border, absolute positioning, min/max constraints, aspect ratio. Measure functions for leaf nodes. Layout is a pure function of the tree + available size.
+
+We have deliberately removed Yoga. The `LayoutNode` interface stays as the seam so an alternative engine can be swapped in, but the default implementation lives in `layout/`.
+
+#### 4. `dom/` and `renderer/`
+
+- `dom/`: a plain mutable tree of elements and text nodes. Attributes and styles are typed. Mutations mark ancestors dirty.
+- `renderer/`: the React reconciler host config (`createInstance`, `commitUpdate`, `prepareUpdate`, `appendChild`, ...). Nothing else in the codebase imports `react-reconciler` directly.
+
+#### 5. `screen/` and `frame/`
+
+- `screen/`: an interning cell grid (char pool, hyperlink pool, style pool), region blitting, row/column operations. Diffing produces patches, not strings.
+- `frame/`: the value type handed to serialization. Screen → ANSI bytes happens here, with explicit cursor management and flicker control for resize/offscreen/clear.
+
+#### 6. `input/`
+
+- Key parser: legacy sequences and kitty keyboard protocol; modifiers, releases, repeats; terminal responses (DECRPM, DA, OSC 10/11) are routed to the querier, not to the app.
+- Mouse: SGR 1006 (press, drag, release, wheel, modifiers).
+- `dispatcher`: routes normalized events to handlers; owns focus order, hit testing, selection state machine, and the text-selection model.
+
+#### 7. `components/` and `hooks/`
+
+React-facing. Only these directories (and `session.ts`) may use React. Components are function components; no `react/compiler-runtime` imports, no compiled output checked in. Colors are resolved at the component layer; `text/` and `screen/` see only concrete values.
+
+#### 8. `session.ts` — the only stateful boundary
+
+Owns `stdin`/`stdout`/`stderr` handles, lifecycle (`render`, `createRoot`, `unmount`, `waitUntilExit`), the enter/alternate screen, and cursor visibility. Every async operation has a cancellation path; every stream listener added in `mount` is removed in `unmount`.
+
+## Public API
+
+The API is designed fresh — not source-compatible with `ink`. Migration mapping lives in `README.md`. Anything exported from `src/index.ts` is stable; anything else is internal and may change without notice.
+
+## Dependencies
+
+Allowed at runtime: `react` only.
+
+Dev-time allowed: TypeScript, a test runner, type definitions for Node. No runtime package may be added to `dependencies`.
+
+If a need looks like "just use a library", the answer is to implement it in `src/` with a test. Notable replacements already decided:
+
+| Need | Replaced package | Goes to |
+|---|---|---|
+| ANSI tokenizing / diffing | `@alcalzone/ansi-tokenize` | `termio/`, `text/sgr.ts` |
+| Colors | `chalk`, `colorize` | `text/sgr.ts` |
+| Text width, wrapping | `string-width`, `get-east-asian-width`, `emoji-regex`, `wrap-ansi`, `slice-ansi` | `text/` |
+| Bidi | `bidi-js` | `text/bidi.ts` |
+| Layout | Yoga (`src/native-ts/yoga-layout`) | `layout/` |
+| Key parsing helpers | `parse-keypress` (inherited) | `input/` |
+| Misc | `lodash-es`, `signal-exit`, `stack-utils`, `cli-boxes`, `code-excerpt`, `indent-string`, `type-fest`, `usehooks-ts`, `semver`, `supports-hyperlinks` | inlined where needed |
+
+## Non-goals
+
+- Compatibility with `ink`'s public API.
+- Supporting old `src/*` host internals.
+- A JSX transform, Babel plugin, or build-time codegen in the shipped package.
+
+## Testing
+
+- **Golden tests are the primary specification.** For `termio`, `screen`, `frame`: input bytes/actions → exact output `Patch[]` or byte stream. Fixtures live in `test/golden/`.
+- Unit tests for pure functions (width, wrap, bidi, layout, key parsing).
+- Integration tests drive the session against a fake stream pair and assert the byte stream.
+- A change to rendering behavior must include a golden fixture diff or a new fixture.
+- Concurrency-sensitive code (session lifecycle, stream listeners) must be tested for cancellation and error paths.
+
+Commands (intended): `npm test`, `npm run typecheck`, `npm run lint`.
+
+Also, whatever is claimed about `glyph` here must be true in the code. The clean code contract in [AGENTS.md](./AGENTS.md) is binding: no workarounds, no compatibility shims, no special cases, and no dependency outside `react`.
+
+## Code conventions
+
+- **English only** for code, comments, identifiers, commit messages, docs.
+- TypeScript strict. No `any` in exported signatures. No non-null assertions on values that can legitimately be absent.
+- Write the *why* in comments. File-level doc comments describe invariants.
+- Errors: propagate with context; never swallow. Malformed terminal input is an expected error and is converted into an error action, not thrown.
+- No dead code, no commented-out code, no TODOs without an owner and a trigger.
+- File-naming: `kebab-case.ts`; React components `PascalCase.tsx`; one primary export per file.
+
+## Migration plan
+
+Rewrite bottom-up in vertical slices, each with tests before the next begins:
+
+1. `termio/` — parser + SGR/CSI/OSC/DEC/ESC + golden tests.
+2. `text/` — width, wrap, bidi, tabs, SGR emission.
+3. `layout/` — flex engine.
+4. `dom/` + `renderer/` — tree and reconciler host config.
+5. `screen/` + `frame/` — grid, diff, serializer.
+6. `input/` — keys, mouse, dispatcher, focus, selection.
+7. `components/` + `hooks/`.
+8. `session.ts` + `index.ts`.
+9. Port golden expectations from `ink-proprietarnii` (`render-node-to-output`, `log-update`, `screen`) and compare frame-for-frame where behavior is intentionally identical.
+
+The reference implementation in `../ink-proprietarnii/` is read-only during this work. It is a specification of behavior, not source to copy or import.
+
+## Git: atomic commits
+
+History is part of the specification. Each commit is one self-contained, reviewable change, and the history tells the same story as the architecture.
+
+- **One commit, one reason.** A commit changes one thing: one layer, one behavior, one document. Do not mix unrelated edits. If the message needs "and", split the commit.
+- **Each commit leaves the tree working.** `npm run typecheck` and `npm test` pass at every commit. Never commit code that only compiles together with a later commit.
+- **Structure before body.** When a slice adds a new module, the first commit is the public types and the empty/minimal implementation, the next commits add behavior with tests, the last wires it into consumers. A commit that only adds a test for existing behavior is valid on its own.
+- **Tests travel with the behavior.** The commit that introduces a behavior includes the test proving it. A test is never committed in a separate commit after the code it tests.
+- **Message format.** Imperative mood, English, no scope prefixes longer than the layer name: `termio: parse OSC 8 hyperlinks with params`, `text: wrap wide characters at column boundaries`, `docs: define the clean code contract`. Body, when present, states the invariant proven and why the change is needed — not a restatement of the diff.
+- **No work-in-progress commits.** No `wip`, `fixup`, `tmp`, or "to be cleaned up" in a message or in the tree. Fixups are squashed before a slice is reported done.
+- **Generated and vendored files are separate.** Generated tables (Unicode data), lockfile updates, and config changes go in their own commits, never folded into a behavior change.
+- **Before committing:** `git diff --staged --stat` lists only what the message claims, and `git status` shows nothing unexpected left behind.
+
+## What is deliberately not carried over
+
+The audit in `../ink-proprietarnii/РАЗБОР.md` records defects of the reference that are not glyph's inheritance. Each one maps to the rule it violates:
+
+| Reference artifact | Evidence | Contract rule |
+|---|---|---|
+| Build output checked in: `react/compiler-runtime` (`_c`, `$[i]`) in 12 components, inline source maps in 17 files | `РАЗБОР.md` §8.2 | Components are source, only |
+| Host imports that do not exist in the repo: 30 import statements across 17 files from 19 distinct `src/*`, `../utils/*`, `../../bootstrap/*` specifiers | `РАЗБОР.md` §7.2 | No coupling to a host application; `glyph` is self-contained |
+| Empty stubs in public surface: `PasteEvent`, `ResizeEvent`; `hideCursor()`/`showCursor()` return `''` | `РАЗБОР.md` §8.3–8.4 | No dead or fake API; a type exists only when it has behavior and a test |
+| `YogaLayoutNode.calculateLayout(width, _height)` ignores the height argument | `РАЗБОР.md` §8.5 | No ignored parameters; layout is a function of both axes |
+| Product-specific constants (`CLAUDE_CODE_*`, `HelpV2`, `useVirtualScroll`, host log paths in comments) | `РАЗБОР.md` §8.6–8.7 | `glyph` knows nothing about its consumer |
+| `@ts-expect-error` / `as unknown as` and global `eslint-disable` | `РАЗБОР.md` §8.9 | Type checker is never silenced |
+| Module-level mutable state: 20+ `let` bindings in `render-node-to-output.ts`, `render-to-screen.ts`, `terminal.ts`, `reconciler.ts`, `node-cache.ts`, `terminal-focus-state.ts`, `bidi.ts`, `termio/osc.ts` | `РАЗБОР.md` §8.10 | State is explicit and owned; no module-level mutable state |
+| `TODO` without owner or trigger, comments narrating the old codebase | `РАЗБОР.md` §8.8 | No unowned TODOs; comments state why |
+
+The size of the reference is a specification to mine, not a target to match: glyph is free to be smaller where the old design forced duplication.
+
+## Known open decisions
+
+Three decisions are still open and must be resolved before the slice that depends on them starts. None blocks `termio/` or `text/`.
+
+1. **`react-reconciler`.** Principle 1 allows `react` as the only runtime dependency. `react-reconciler` is a separate package. Either it is treated as part of the React runtime (the assumption the architecture is currently drawn on), or `glyph` implements its own host loop, which replaces `renderer/` and most of `session.ts`. Resolve before slice 4.
+2. **Text tables provenance.** `text/` owns its Unicode width tables. The rule "no runtime dependency" does not say where the data comes from. The default is a checked-in generator plus generated table, with the Unicode version recorded in the file header. Confirm the Unicode version target before slice 2; it determines golden expectations for ambiguous-width characters.
+3. **`Suspense` and `useSyncExternalStore` in the host config.** React 19 requires the reconciler to declare transition and suspension methods even if glyph renders synchronously. Decide whether `glyph` exposes them or explicitly refuses them with a typed error; they must not be silently stubbed. Resolve before slice 4.
