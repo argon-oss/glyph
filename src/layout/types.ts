@@ -260,7 +260,7 @@ export interface LayoutNode {
   calculateLayout(width?: number, height?: number): void
   setMeasureFunc(fn: LayoutMeasureFunc): void
   unsetMeasureFunc(): void
-  /** Accepted for interface compatibility: layout is stateless, so nothing is cached. */
+  /** No-op: layout is stateless and recomputes from styles on every call. */
   markDirty(): void
 
   // Computed values, in whole cells; zero before the first calculateLayout.
