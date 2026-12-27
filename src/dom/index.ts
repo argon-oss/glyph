@@ -1,7 +1,9 @@
 /**
  * Exports only. Every consumer outside `dom/` imports from this file.
  */
-export {createElement, createText} from './element.ts'
+export {createElement, createText, getAttribute, markDirty, clearDirty, setAttribute, setStyle, setTextNodeValue} from './element.ts'
+export {appendChild, insertBefore, removeChild} from './tree.ts'
+export {layoutText, plainText, textSegments} from './text.ts'
 export type {
   AttributeName,
   BorderSide,
