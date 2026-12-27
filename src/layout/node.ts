@@ -166,6 +166,9 @@ export class LayoutNodeImpl implements LayoutNode, LayoutInternals {
     if (node.parentNode !== null) {
       throw new Error('insertChild: child already has a parent; remove it first')
     }
+    if (this.measureFunc !== null) {
+      throw new Error('insertChild: a node with a measure function cannot have children')
+    }
     if (node === this || node.isAncestorOf(this)) {
       throw new Error('insertChild: a node cannot contain itself')
     }
