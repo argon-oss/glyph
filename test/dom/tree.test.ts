@@ -1,0 +1,91 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {appendChild, createElement, createText, insertBefore, removeChild} from '../../src/dom/index.ts'
+
+function layoutChildren(element: ReturnType<typeof createElement>): number {
+  return element.layout?.getChildCount() ?? 0
+}
+
+test('appendChild moves a node from its old parent and detaches its layout node', () => {
+  const root = createElement('glyph-root')
+  const left = createElement('glyph-box')
+  const right = createElement('glyph-box')
+  appendChild(root, left)
+  appendChild(root, right)
+  const box = createElement('glyph-box')
+  appendChild(left, box)
+  assert.equal(layoutChildren(left), 1)
+  assert.equal(box.parent, left)
+  appendChild(right, box)
+  assert.equal(box.parent, right)
+  assert.equal(layoutChildren(left), 0)
+  assert.equal(layoutChildren(right), 1)
+  assert.equal(left.children.length, 0)
+  assert.deepEqual(right.children, [box])
+})
+
+test('insertBefore preserves DOM order and layout order across style carriers', () => {
+  const root = createElement('glyph-root')
+  const a = createElement('glyph-box')
+  const b = createElement('glyph-box')
+  const text = createElement('glyph-virtual-text')
+  const link = createElement('glyph-link')
+  appendChild(root, a)
+  appendChild(root, text)
+  appendChild(root, b)
+  assert.equal(layoutChildren(root), 2)
+  insertBefore(root, link, b)
+  assert.deepEqual(root.children, [a, text, link, b])
+  assert.equal(root.children[1]?.layout, null)
+  assert.equal(root.children[2]?.layout, null)
+  const c = createElement('glyph-box')
+  insertBefore(root, c, b)
+  assert.deepEqual(root.children, [a, text, link, c, b])
+  assert.equal(root.layout?.getChildCount(), 3)
+})
+
+test('insertBefore and removeChild reject nodes outside the parent', () => {
+  const root = createElement('glyph-root')
+  const other = createElement('glyph-box')
+  const child = createElement('glyph-box')
+  assert.throws(() => insertBefore(root, child, other), /not a child/)
+  assert.throws(() => removeChild(root, child), /not a child/)
+})
+
+test('inserting an ancestor into its own descendant throws', () => {
+  const root = createElement('glyph-root')
+  const box = createElement('glyph-box')
+  const inner = createElement('glyph-box')
+  appendChild(root, box)
+  appendChild(box, inner)
+  assert.throws(() => appendChild(inner, root), /ancestor/)
+  assert.throws(() => insertBefore(inner, box, inner), /not a child/)
+})
+
+test('removeChild detaches layout node but keeps the removed subtree intact', () => {
+  const root = createElement('glyph-root')
+  const box = createElement('glyph-box')
+  const text = createElement('glyph-text')
+  const leaf = createText('hi')
+  appendChild(text, leaf)
+  appendChild(box, text)
+  appendChild(root, box)
+  removeChild(root, box)
+  assert.equal(box.parent, null)
+  assert.deepEqual(root.children, [])
+  assert.equal(layoutChildren(root), 0)
+  assert.equal(box.layout !== null, true)
+  assert.equal(text.layout !== null, true)
+  assert.equal(text.parent, box)
+  assert.equal(leaf.parent, text)
+})
+
+test('moving a node onto itself is a no-op', () => {
+  const root = createElement('glyph-root')
+  const box = createElement('glyph-box')
+  const text = createElement('glyph-text')
+  appendChild(root, box)
+  appendChild(root, text)
+  appendChild(root, box)
+  assert.deepEqual(root.children, [text, box])
+})
