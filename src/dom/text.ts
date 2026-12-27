@@ -9,13 +9,6 @@ import {defaultStyle, type TextStyle} from '../termio/index.ts'
 import {expandTabs, stringWidth, wrapText, type TextWrapMode} from '../text/index.ts'
 import type {DOMElement, DOMNode, TextSegment, TextStyles} from './types.ts'
 
-const TRUNCATE_MODES: readonly TextWrapMode[] = [
-  'truncate',
-  'truncate-end',
-  'truncate-start',
-  'truncate-middle',
-]
-
 function assertTextRoot(element: DOMElement): void {
   if (element.nodeName !== 'glyph-text') {
     throw new Error(`Expected a glyph-text element, got ${element.nodeName}`)
@@ -114,8 +107,4 @@ export function measure(
     if (lineWidth > widest) widest = lineWidth
   }
   return {width: widest, height: lines.length}
-}
-
-export function isTruncateMode(mode: TextWrapMode): boolean {
-  return TRUNCATE_MODES.includes(mode)
 }

@@ -48,6 +48,7 @@ function detach(node: DOMNode): void {
     oldParent.layout.removeChild(node.layout)
   }
   setParent(node, null)
+  markDirty(oldParent)
 }
 
 function insert(parent: DOMElement, child: DOMNode, before: DOMNode | null): void {

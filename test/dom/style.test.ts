@@ -132,3 +132,19 @@ test('setAttribute stores, replaces, compares and removes attributes', () => {
   assert.equal(getAttribute(link, 'href'), undefined)
   assert.equal(link.dirty, true)
 })
+
+test('setStyle is atomic when layout style validation fails', () => {
+  const box = createElement('glyph-box')
+  const layout = box.layout
+  assert.ok(layout !== null)
+  setStyle(box, {layout: {padding: 2}, border: 'round'})
+  const beforeStyle = box.style
+  const beforePadding = layout.getComputedPadding(LayoutEdge.Top)
+  const beforeBorder = layout.getComputedBorder(LayoutEdge.Top)
+  clearDirty(box)
+  assert.throws(() => setStyle(box, {layout: {padding: -1}, text: {italic: true}}))
+  assert.equal(box.style, beforeStyle)
+  assert.equal(layout.getComputedPadding(LayoutEdge.Top), beforePadding)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Top), beforeBorder)
+  assert.equal(box.dirty, false)
+})

@@ -91,19 +91,28 @@ export function setTextNodeValue(node: TextNode, text: string): void {
   markDirty(node)
 }
 
+function applyLayoutStyle(layout: LayoutNode, style: ElementStyle): void {
+  layout.resetStyle()
+  if (style.layout !== undefined) layout.setStyle(style.layout)
+  if (style.border !== undefined) {
+    for (const {side, edge} of BORDER_SIDES) {
+      if (style.borderSides?.[side] !== false) layout.setBorder(edge, 1)
+    }
+  }
+}
+
 export function setStyle(element: DOMElement, style: ElementStyle): void {
   const state = elementState(element)
   if (deepEqual(state.style, style)) return
-  state.style = style
   const layout = element.layout
   if (layout !== null) {
-    layout.resetStyle()
-    if (style.layout !== undefined) layout.setStyle(style.layout)
-    if (style.border !== undefined) {
-      for (const {side, edge} of BORDER_SIDES) {
-        if (style.borderSides?.[side] !== false) layout.setBorder(edge, 1)
-      }
+    try {
+      applyLayoutStyle(layout, style)
+    } catch (error) {
+      applyLayoutStyle(layout, state.style)
+      throw error
     }
   }
+  state.style = style
   markDirty(element)
 }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {appendChild, createElement, createText, insertBefore, removeChild} from '../../src/dom/index.ts'
+import {appendChild, clearDirty, createElement, createText, insertBefore, removeChild} from '../../src/dom/index.ts'
 
 function layoutChildren(element: ReturnType<typeof createElement>): number {
   return element.layout?.getChildCount() ?? 0
@@ -88,4 +88,19 @@ test('moving a node onto itself is a no-op', () => {
   appendChild(root, text)
   appendChild(root, box)
   assert.deepEqual(root.children, [text, box])
+})
+
+test('moving a node dirties its old parent and all ancestors', () => {
+  const root = createElement('glyph-root')
+  const left = createElement('glyph-box')
+  const right = createElement('glyph-box')
+  const box = createElement('glyph-box')
+  appendChild(root, left)
+  appendChild(root, right)
+  appendChild(left, box)
+  clearDirty(root)
+  appendChild(right, box)
+  assert.equal(left.dirty, true)
+  assert.equal(right.dirty, true)
+  assert.equal(root.dirty, true)
 })
