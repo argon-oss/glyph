@@ -215,6 +215,7 @@ test('insertChild and removeChild reject foreign LayoutNode implementations', ()
     getComputedBorder: () => 0,
     getComputedPadding: () => 0,
     setStyle() {},
+    resetStyle() {},
     setWidth() {},
     setWidthPercent() {},
     setWidthAuto() {},

@@ -294,6 +294,11 @@ export class LayoutNodeImpl implements LayoutNode, LayoutInternals {
     applyStyle(this.style, style)
   }
 
+  resetStyle(): void {
+    this.assertAlive()
+    Object.assign(this.style, defaultNodeStyle())
+  }
+
   // -- Style setters -------------------------------------------------------------------
 
   setWidth(value: number): void {

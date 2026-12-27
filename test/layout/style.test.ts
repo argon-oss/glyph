@@ -7,6 +7,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {applyStyle, parseBasis, parseLength} from '../../src/layout/style.ts'
 import {defaultNodeStyle} from '../../src/layout/types.ts'
+import {createLayoutNode} from '../../src/layout/index.ts'
 
 test('parseLength() accepts cells, percentages and auto and rejects non-finite numbers', () => {
   assert.deepEqual(parseLength(12, 'width'), {kind: 'points', value: 12})
@@ -88,4 +89,36 @@ test('applyStyle() rejects invalid input without mutating the style', () => {
   assert.throws(() => applyStyle(style, {width: 5, height: -1}), /height: expected a non-negative/)
   assert.deepEqual(style.width, {kind: 'auto'})
   assert.deepEqual(style.padding, {top: 0, right: 0, bottom: 0, left: 0})
+})
+
+test('resetStyle() restores every property to the default column container', () => {
+  const node = createLayoutNode()
+  node.setStyle({
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    aspectRatio: 2,
+    width: 10,
+    height: 4,
+    padding: 1,
+    border: 1,
+    margin: 1,
+    display: 'none',
+    position: 'absolute',
+    top: 2,
+  })
+  node.resetStyle()
+  node.calculateLayout(20, 10)
+  assert.deepEqual(
+    {width: node.getComputedWidth(), height: node.getComputedHeight(), display: node.getDisplay()},
+    {width: 20, height: 10, display: 'flex'},
+  )
+  const child = createLayoutNode()
+  child.setHeight(1)
+  node.insertChild(child, 0)
+  node.resetStyle()
+  node.calculateLayout(20, 10)
+  // Default direction is column: the child sits below nothing and stretches to the row width.
+  assert.equal(child.getComputedWidth(), 20)
+  assert.equal(child.getComputedHeight(), 1)
 })

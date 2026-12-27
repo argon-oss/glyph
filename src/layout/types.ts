@@ -277,6 +277,8 @@ export interface LayoutNode {
 
   // Declarative style input; omitted properties keep their current values.
   setStyle(style: LayoutStyle): void
+  /** Restore every style property to its default (fresh column container). */
+  resetStyle(): void
 
   // Style setters: one per flexbox property.
   setWidth(value: number): void
