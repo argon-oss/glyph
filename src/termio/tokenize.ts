@@ -20,8 +20,15 @@
  * terminated by ST only; OSC is terminated by BEL or ST.
  */
 
-const ESC = 0x1b
-const BEL = 0x07
+import {
+  BEL_CODE,
+  ESC,
+  ESC_CODE,
+  isEscFinalByte,
+  isFinalByte,
+  isIntermediateByte,
+  isParamByte,
+} from './ansi.ts'
 
 type TokenizerState =
   | 'ground'
@@ -47,26 +54,6 @@ export interface Tokenizer {
   reset(): void
   /** The raw sequence currently buffered, or '' in the ground state. */
   buffered(): string
-}
-
-/** CSI parameter bytes: 0x30..0x3f. */
-function isParamByte(code: number): boolean {
-  return code >= 0x30 && code <= 0x3f
-}
-
-/** CSI intermediate bytes: 0x20..0x2f. */
-function isIntermediateByte(code: number): boolean {
-  return code >= 0x20 && code <= 0x2f
-}
-
-/** Final bytes shared by CSI and SS3: 0x40..0x7e. */
-function isFinalByte(code: number): boolean {
-  return code >= 0x40 && code <= 0x7e
-}
-
-/** Final bytes of two-character ESC sequences: 0x30..0x7e. */
-function isEscFinalByte(code: number): boolean {
-  return code >= 0x30 && code <= 0x7e
 }
 
 export class StreamingTokenizer implements Tokenizer {
@@ -117,7 +104,7 @@ export class StreamingTokenizer implements Tokenizer {
     if (this.sequence.length > 0) {
       tokens.push({type: 'sequence', value: this.sequence})
     }
-    this.sequence = '\x1b'
+    this.sequence = ESC
     this.state = 'escape'
   }
 
@@ -125,7 +112,7 @@ export class StreamingTokenizer implements Tokenizer {
   private step(code: number, char: string, tokens: Token[]): boolean {
     switch (this.state) {
       case 'ground':
-        if (code === ESC) {
+        if (code === ESC_CODE) {
           this.flushText(tokens)
           this.sequence = char
           this.state = 'escape'
@@ -159,7 +146,7 @@ export class StreamingTokenizer implements Tokenizer {
   }
 
   private stepEscape(code: number, char: string, tokens: Token[]): boolean {
-    if (code === ESC) {
+    if (code === ESC_CODE) {
       this.restartEscape(tokens)
       return true
     }
@@ -210,7 +197,7 @@ export class StreamingTokenizer implements Tokenizer {
   }
 
   private stepEscapeIntermediate(code: number, char: string, tokens: Token[]): boolean {
-    if (code === ESC) {
+    if (code === ESC_CODE) {
       this.restartEscape(tokens)
       return true
     }
@@ -228,7 +215,7 @@ export class StreamingTokenizer implements Tokenizer {
   }
 
   private stepCsi(code: number, char: string, tokens: Token[]): boolean {
-    if (code === ESC) {
+    if (code === ESC_CODE) {
       this.restartEscape(tokens)
       return true
     }
@@ -262,7 +249,7 @@ export class StreamingTokenizer implements Tokenizer {
   }
 
   private stepSs3(code: number, char: string, tokens: Token[]): boolean {
-    if (code === ESC) {
+    if (code === ESC_CODE) {
       this.restartEscape(tokens)
       return true
     }
@@ -276,12 +263,12 @@ export class StreamingTokenizer implements Tokenizer {
   }
 
   private stepString(code: number, char: string, tokens: Token[]): boolean {
-    if (code === ESC) {
+    if (code === ESC_CODE) {
       this.sequence += char
       this.state = 'stringEscape'
       return true
     }
-    if (code === BEL && this.state === 'osc') {
+    if (code === BEL_CODE && this.state === 'osc') {
       this.sequence += char
       this.emitSequence(tokens)
       return true
@@ -300,7 +287,7 @@ export class StreamingTokenizer implements Tokenizer {
     // Surface the collected bytes (without the ESC) and let the ESC open a
     // new sequence, which reprocesses this byte.
     tokens.push({type: 'sequence', value: this.sequence.slice(0, -1)})
-    this.sequence = '\x1b'
+    this.sequence = ESC
     this.state = 'escape'
     return false
   }

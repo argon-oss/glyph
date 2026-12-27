@@ -1,11 +1,14 @@
 /**
- * DEC private mode numbers and cursor shapes.
+ * DEC (Digital Equipment Corporation) extensions: private mode numbers and
+ * DECSCUSR cursor shapes.
  *
  * Invariants:
  * - A DEC private mode is `CSI ? N h` (set) or `CSI ? N l` (reset). The
  *   parser reports the mode number and the enabled flag; semantic names for
  *   the modes the engine knows are listed here so consumers never hard-code
  *   numbers.
+ * - DECSCUSR (`CSI Ps SP q`) parameters 0..6 select the seven shapes below;
+ *   any other parameter selects the default (blinking block), matching xterm.
  */
 
 /** DEC private mode numbers used by the VT/xterm family. */
