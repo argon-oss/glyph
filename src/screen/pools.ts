@@ -61,15 +61,6 @@ export function internChar(pools: Pools, text: string): number {
   return id
 }
 
-/** The string stored under a character-pool id. */
-export function charText(pools: Pools, id: number): string {
-  const text = pools.chars.byId[id]
-  if (text === undefined) {
-    throw new RangeError(`charText: no character with id ${id}`)
-  }
-  return text
-}
-
 function colorKey(color: Color): string {
   switch (color.type) {
     case 'default':

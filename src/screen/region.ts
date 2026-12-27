@@ -16,9 +16,7 @@ import type {Color} from '../termio/index.ts'
 import type {Rectangle} from '../layout/index.ts'
 import {clampRect} from '../layout/index.ts'
 import type {Cell, Screen} from './grid.ts'
-import {cellAt, cellIndex, EMPTY_CELL, inBounds, setCell, writeRaw} from './grid.ts'
-
-const NO_SELECT_BIT = 1
+import {cellAt, cellIndex, EMPTY_CELL, inBounds, NO_SELECT_BIT, setCell, writeRaw} from './grid.ts'
 
 /**
  * Fill `rect` with `fill` (by default the empty cell). A fill is one column

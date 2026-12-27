@@ -70,7 +70,8 @@ export type Screen = {
   height: number
 }
 
-const NO_SELECT_BIT = 1
+/** Bit set in the flags array when a cell is excluded from selection. */
+export const NO_SELECT_BIT = 1
 
 function allocateCells(width: number, height: number): CellStorage {
   const size = Math.max(0, width) * Math.max(0, height)
@@ -153,19 +154,18 @@ export function getCell(screen: Screen, x: number, y: number): Cell | undefined 
   }
 }
 
-/** The pool ids behind the cell at `(x, y)`; used by region operations. */
-export function idsAt(screen: Screen, x: number, y: number): {
-  charId: number
-  styleId: number
-  linkId: number
-  width: CellWidth
-  flags: number
-} {
-  return storageAt(screen, cellIndex(screen, x, y))
+/** Whether the cell at flat `index` is the head (`width: 2`) of a wide cluster. */
+function isWideHead(screen: Screen, index: number): boolean {
+  return screen.cells.widths[index] === 2
+}
+
+/** Whether the cell at flat `index` is the tail (`width: 0`) of a wide cluster. */
+function isWideTail(screen: Screen, index: number): boolean {
+  return screen.cells.widths[index] === 0
 }
 
 /** Replace the cell at flat `index` with the empty cell, dropping noSelect. */
-export function clearCellAt(screen: Screen, index: number): void {
+function clearCellAt(screen: Screen, index: number): void {
   const {cells} = screen
   cells.chars[index] = 0
   cells.styles[index] = 0
@@ -175,17 +175,13 @@ export function clearCellAt(screen: Screen, index: number): void {
 }
 
 /**
- * Whether the cell at `(x, y)` is the head (`width: 2`) of a wide cluster.
+ * Repair the partner of a wide cluster that covers the column at flat
+ * `index`: clearing a tail clears its head at `index - 1`, clearing a head
+ * clears its tail at `index + 1`. Narrow cells have no partner.
  */
-function isWideHead(screen: Screen, x: number, y: number): boolean {
-  if (!inBounds(screen, x, y)) return false
-  return storageAt(screen, cellIndex(screen, x, y)).width === 2
-}
-
-/** Whether the cell at `(x, y)` is the tail (`width: 0`) of a wide cluster. */
-function isWideTail(screen: Screen, x: number, y: number): boolean {
-  if (!inBounds(screen, x, y)) return false
-  return storageAt(screen, cellIndex(screen, x, y)).width === 0
+function repairColumn(screen: Screen, index: number): void {
+  if (isWideTail(screen, index)) clearCellAt(screen, index - 1)
+  else if (isWideHead(screen, index)) clearCellAt(screen, index + 1)
 }
 
 /**
@@ -210,14 +206,14 @@ export function setCell(screen: Screen, x: number, y: number, cell: Cell): void 
   if (width === 2 && x + 1 >= screen.width) return
   const target = cellIndex(screen, x, y)
   if (width === 1) {
-    repairColumn(screen, x, y)
+    repairColumn(screen, target)
     writeRaw(screen, target, cell)
     return
   }
   // A wide head spans x and x + 1: clear whatever paired with either column,
   // then write the head and its spacer tail together.
-  repairColumn(screen, x, y)
-  repairColumn(screen, x + 1, y)
+  repairColumn(screen, target)
+  repairColumn(screen, target + 1)
   writeRaw(screen, target, cell)
   writeTail(screen, target + 1, cell.style, cell.hyperlink, cell.noSelect)
 }
@@ -234,12 +230,6 @@ export function appendChar(screen: Screen, index: number, suffix: string): void 
     throw new RangeError(`appendChar: unknown character id ${charId}`)
   }
   cells.chars[index] = internChar(pools, text + suffix)
-}
-
-/** Clear the partner of a wide cluster occupying `(x, y)`, if any. */
-function repairColumn(screen: Screen, x: number, y: number): void {
-  if (isWideTail(screen, x, y)) clearCellAt(screen, cellIndex(screen, x - 1, y))
-  else if (isWideHead(screen, x, y)) clearCellAt(screen, cellIndex(screen, x + 1, y))
 }
 
 /** Store `cell` at flat `index` without repair; the caller vouches for pairs. */
@@ -285,8 +275,3 @@ export function cellAt(screen: Screen, index: number): Cell {
   }
 }
 
-/** Character displayed across `(x, y)` and the next column, if wide. */
-export function widthAt(screen: Screen, x: number, y: number): CellWidth | undefined {
-  if (!inBounds(screen, x, y)) return undefined
-  return storageAt(screen, cellIndex(screen, x, y)).width
-}
