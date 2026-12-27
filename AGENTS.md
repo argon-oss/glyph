@@ -1,12 +1,12 @@
 # glyph
 
-A terminal UI engine for React, built from first principles with one dependency: `react`.
+A terminal UI engine for React, built from first principles. Runtime dependencies are the React runtime: `react` and its host-config reconciler `react-reconciler` (which pulls `scheduler`).
 
 > Status: design phase. This document describes the target architecture and the rules the codebase is held to. No implementation exists yet.
 
 ## Principles
 
-1. **One dependency.** Runtime dependencies are limited to `react`. Everything else — ANSI parsing, text measurement, line wrapping, flex layout, color emission, key parsing — is our code, in this repository.
+1. **One runtime.** Runtime dependencies are the React runtime — `react` and `react-reconciler` (with its single transitive `scheduler`) — as peer dependencies. Everything else — ANSI parsing, text measurement, line wrapping, flex layout, color emission, key parsing, terminal capability handling — is our code, in this repository.
 2. **The terminal is the only output.** `glyph` writes bytes to a stream and reads bytes from a stream. It never inspects the caller's process, environment, or framework. No imports from host internals (`src/*`), no globals other than the explicitly declared ones.
 3. **Immutability at the boundaries.** The termio parser, text measurement, and layout engine are pure or locally stateful. Frames are values: `Frame` goes in, `Patch[]` comes out, `Screen` is derived. Side effects live only in the session layer.
 4. **Composable layers, no cycles.** Each layer talks only to the layer below it. Dependencies flow downward; the public entry points are the only place that wires layers together.
@@ -71,7 +71,7 @@ A slice is done only when all of these hold, verified in this order:
 1. The invariant is written down and the code enforces it at the stated boundary.
 2. The full test suite and type check pass with real output.
 3. Self-review as a stranger: explain every line, delete anything that cannot be explained, confirm nothing exists only for a specific input.
-4. No item from the banned list is present; no dependency was added beyond `react`.
+4. No item from the banned list is present; no dependency was added beyond the React runtime (`react`, `react-reconciler`, `scheduler`) and the dev allowlist.
 5. The behavior is covered by a test that would fail without the change.
 
 ## Architecture
@@ -189,6 +189,8 @@ Streaming, semantic parser for the terminal byte stream. Input is `string | Uint
 - `tabstops`: tab expansion against stop columns.
 - `sgr`: converting structured `TextStyle` into escape sequences.
 
+**Unicode provenance (binding).** The recorded version is Unicode 18.0.0. `scripts/generate-unicode.mjs` is the only place in the repository allowed to fetch remote data: it downloads the Unicode Character Database files (`EastAsianWidth.txt`, `emoji/emoji-data.txt`, grapheme-break properties) from `https://www.unicode.org/Public/18.0.0/ucd/` and writes a single generated table under `src/text/`. The generated file is checked in, carries the Unicode version and source URLs in its header, and changes only by a manual, reviewed commit that regenerates it (the generator script is added with the text slice). The generator writes source; it never executes fetched content. No runtime code fetches anything. Hand-editing the generated table is a violation: change the generator and regenerate.
+
 #### 3. `layout/` — flex layout
 
 A flexbox engine covering the subset `glyph` exposes: direction, wrap, grow/shrink/basis, alignment, justify, gaps, padding/margin/border, absolute positioning, min/max constraints, aspect ratio. Measure functions for leaf nodes. Layout is a pure function of the tree + available size.
@@ -200,10 +202,12 @@ We have deliberately removed Yoga. The `LayoutNode` interface stays as the seam 
 - `dom/`: a plain mutable tree of elements and text nodes. Attributes and styles are typed. Mutations mark ancestors dirty.
 - `renderer/`: the React reconciler host config (`createInstance`, `commitUpdate`, `prepareUpdate`, `appendChild`, ...). Nothing else in the codebase imports `react-reconciler` directly.
 
+**Suspense and transitions (binding).** The renderer is synchronous by design: a terminal frame is committed in the same tick it is produced, so there is no off-screen paint phase to defer to. The transition/suspension host-config methods (`maySuspendCommit*`, `preloadInstance`, `startSuspendingCommit`, `suspendInstance`, `waitForCommitToBeReady`, ...) implement the immediate-admission semantics of a synchronous renderer: the commit is ready at once, preloading is a no-op because there is nothing to preload, and `Suspense` falls back only when a component actually suspends. These methods are written out explicitly and covered by tests that observe the rendered frame — not stubbed. If a future React version requires additional host methods, they are added here with the same rule: either real semantics with a test, or a typed refusal.
+
 #### 5. `screen/` and `frame/`
 
 - `screen/`: an interning cell grid (char pool, hyperlink pool, style pool), region blitting, row/column operations. Diffing produces patches, not strings.
-- `frame/`: the value type handed to serialization. Screen → ANSI bytes happens here, with explicit cursor management and flicker control for resize/offscreen/clear.
+- `frame/`: the value type handed to serialization. Screen → ANSI bytes happens here, with explicit cursor management and flicker control for resize/offscreen/clear. `frame/` also owns the `FrameDiagnostics` value handed to `onFrame`: phase timings (layout, render, diff, serialize, write), whether the frame was a full repaint and why (`resize`, `offscreen`, `clear`, `first-frame`), and patch/cell counts. It is data, not printed text; no debug flags or environment variables.
 
 #### 6. `input/`
 
@@ -215,6 +219,8 @@ We have deliberately removed Yoga. The `LayoutNode` interface stays as the seam 
 
 React-facing. Only these directories (and `session.ts`) may use React. Components are function components; no `react/compiler-runtime` imports, no compiled output checked in. Colors are resolved at the component layer; `text/` and `screen/` see only concrete values.
 
+**Errors (binding).** An error thrown by a component propagates to the root, where `session` catches it and hands a `GlyphError` — `code`, message, `cause`, component stack — to `ErrorOverview`. Stack frames for the overlay are parsed by an in-repo parser in `components/` (file, line, column, function) and rendered with a source excerpt read via `node:fs`; no `stack-utils`, no `code-excerpt`. `GlyphError` and the parser live next to `ErrorOverview` and are covered by tests.
+
 #### 8. `session.ts` — the only stateful boundary
 
 Owns `stdin`/`stdout`/`stderr` handles, lifecycle (`render`, `createRoot`, `unmount`, `waitUntilExit`), the enter/alternate screen, and cursor visibility. Every async operation has a cancellation path; every stream listener added in `mount` is removed in `unmount`.
@@ -225,9 +231,9 @@ The API is designed fresh — not source-compatible with `ink`. Migration mappin
 
 ## Dependencies
 
-Allowed at runtime: `react` only, as a **peer** dependency. No `dependencies` field in `package.json` is allowed; the published package must install nothing.
+Allowed at runtime: the React runtime only, as **peer** dependencies — `react` and `react-reconciler` (which depends on `scheduler`; both are allowlisted). No `dependencies` field in `package.json` is allowed; the published package must install nothing.
 
-Dev-time allowed: `typescript`, `@types/node`, `@types/react`, `react` (for tests). Version ranges are never used in `package.json`; every version is exact and the lockfile pins the full graph.
+Dev-time allowed: `typescript`, `@types/node`, `@types/react`, `@types/react-reconciler`, `react`, `react-reconciler` (for tests). Version ranges are never used in `package.json`; `peerDependencies` carry the supported range (`react`, `react-reconciler`), every installed version is exact, and the lockfile pins the full graph.
 
 If a need looks like "just use a library", the answer is to implement it in `src/` with a test.
 
@@ -242,7 +248,11 @@ If a need looks like "just use a library", the answer is to implement it in `src
 
 This is reinforced by repository settings: `.npmrc` sets `ignore-scripts=true` (a compromised package's `postinstall` never executes) and `save-exact=true`; `publishConfig` sets `provenance: true` so the published tarball is tied to this repository and commit. `prepublishOnly` runs the audit, typecheck, tests, and build — nothing is published from an unverified tree.
 
-Do not add scripts that shell out to remote resources, and do not fetch tarballs directly. A new package is a reviewed change to the allowlist with a one-line reason, not an `npm install`.
+Do not add scripts that shell out to remote resources, and do not fetch tarballs directly. A new package is a reviewed change to the allowlist with a one-line reason, not an `npm install`. The one sanctioned remote fetch is `scripts/generate-unicode.mjs` (see `text/`): it runs manually, writes only a checked-in source file, and is the reason the supply-chain rule says "no remote fetch at runtime or in scripts other than the Unicode generator".
+
+### Runtime floor and CI
+
+Node >= 22. `engines.node` is `>=22`, TypeScript target is ES2023, tests run through Node's built-in type stripping and `node:test` without a build step. A GitHub Actions workflow is added with the remote and runs `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`. `main` is protected: no force-push, required review, required status check. Dependency updates arrive only through the reviewed allowlist.
 
 Notable replacements already decided:
 
@@ -264,7 +274,7 @@ Notable replacements already decided:
 
 ## Testing
 
-- **Golden tests are the primary specification.** For `termio`, `screen`, `frame`: input bytes/actions → exact output `Patch[]` or byte stream. Fixtures live in `test/golden/`.
+- **Golden tests are the primary specification.** For `termio`, `screen`, `frame`: input bytes/actions → exact output `Patch[]` or byte stream. Expectations under roughly 20 lines are inline literals in the test body; full-screen frames and byte streams live as committed human-readable files in `test/golden/` with input and expected output in separate files. There is no auto-update flag or snapshot-rewriting script: a fixture changes only by a human editing it, and that diff is the review.
 - Unit tests for pure functions (width, wrap, bidi, layout, key parsing).
 - Integration tests drive the session against a fake stream pair and assert the byte stream.
 - A change to rendering behavior must include a golden fixture diff or a new fixture.
@@ -272,7 +282,7 @@ Notable replacements already decided:
 
 Commands (intended): `npm test`, `npm run typecheck`, `npm run lint`.
 
-Also, whatever is claimed about `glyph` here must be true in the code. The clean code contract in [AGENTS.md](./AGENTS.md) is binding: no workarounds, no compatibility shims, no special cases, and no dependency outside `react`.
+Also, whatever is claimed about `glyph` here must be true in the code. The clean code contract in [AGENTS.md](./AGENTS.md) is binding: no workarounds, no compatibility shims, no special cases, and no dependency outside the React runtime.
 
 ## Code conventions
 
@@ -329,6 +339,6 @@ The audit in `../ink-proprietarnii/РАЗБОР.md` records defects of the refer
 
 The size of the reference is a specification to mine, not a target to match: glyph is free to be smaller where the old design forced duplication.
 
-## Known open decisions
+## Decisions
 
-Open decisions live in [`docs/decisions.md`](./decisions.md). Each names the slice it blocks and a default. A decision is made by editing that file and moving the outcome into the binding sections of this document — not by quietly assuming an answer in code.
+Open decisions were resolved in [`docs/decisions.md`](./docs/decisions.md) and their binding outcomes are stated in the sections above: the React runtime peer set (D1), Unicode 18.0.0 generator provenance (D2), synchronous Suspense/transition semantics (D3), Node >= 22 (D4), CI when the remote exists (D5), `GlyphError` + stack parser + `FrameDiagnostics` (D6), and the golden fixture policy (D7). Changing a decision means editing both files in the same commit.
