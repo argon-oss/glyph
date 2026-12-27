@@ -6,4 +6,5 @@
  */
 
 export type {TextWrapMode} from './types.ts'
+export {expandTabs} from './tabstops.ts'
 export {stringWidth} from './width.ts'
