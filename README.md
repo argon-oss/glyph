@@ -1,6 +1,6 @@
 # glyph
 
-A terminal UI engine for React with a single dependency: `react`.
+A terminal UI engine for React with a single runtime: `react` and its host-config reconciler `react-reconciler`.
 
 `glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, bidi, flex layout, cell-grid screen model, diffing, and serialization. No `chalk`, no `wrap-ansi`, no `bidi-js`, no Yoga — the terminal engine is the library.
 
@@ -10,7 +10,7 @@ A terminal UI engine for React with a single dependency: `react`.
 
 Terminal UIs in Node are usually a stack of a dozen single-purpose packages, each with its own idea of how to measure a grapheme. `glyph` treats the terminal as a system — input bytes, grid, layout, output bytes — and owns the whole loop under one set of invariants:
 
-- **One dependency.** `react`. Nothing else at runtime.
+- **One runtime.** `react` + `react-reconciler` (and its one transitive `scheduler`). Nothing else at runtime.
 - **Semantic terminal model.** The parser produces actions (styles, cursor, erase, links, modes), not regex-stripped strings.
 - **Grid, not strings.** Frames are cell grids with interned characters, hyperlinks, and styles; diffs are patches.
 - **No host coupling.** No imports from any application's internal `src/*` modules, no process-global state.
@@ -21,7 +21,7 @@ Terminal UIs in Node are usually a stack of a dozen single-purpose packages, eac
 npm install glyph
 ```
 
-Requires Node.js 20+ and a terminal with ANSI support.
+Requires Node.js 22+ and a terminal with ANSI support.
 
 ## Usage
 
@@ -117,7 +117,7 @@ Golden fixtures in `test/golden/` are the behavioral specification: input action
 
 ## Supply chain
 
-`glyph` ships zero runtime dependencies (`react` is a peer). The dev graph is six packages, exact-pinned, registry-only, integrity-hashed, and free of install scripts. `npm run audit:deps` fails if any of those conditions stops holding, and `prepublishOnly` runs it before every publish. Adding a dependency is a reviewed edit to the allowlist in `scripts/audit-deps.mjs`, not an `npm install`.
+`glyph` ships zero runtime dependencies: `react` and `react-reconciler` are peers, and the installed graph is nine packages (the React runtime, its types, and TypeScript). Every package is exact-pinned, registry-only, integrity-hashed, and free of install scripts. `npm run audit:deps` fails if any of those conditions stops holding, and `prepublishOnly` runs it before every publish. Adding a dependency is a reviewed edit to the allowlist in `scripts/audit-deps.mjs`, not an `npm install`.
 
 ## License
 
