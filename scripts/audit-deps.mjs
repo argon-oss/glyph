@@ -1,8 +1,8 @@
 /**
  * Supply-chain invariant for glyph: the dependency graph is closed and pinned.
  *
- * The package ships with zero runtime dependencies (react is a peer) and a
- * handful of dev-only packages. Every package in the lockfile must be one of
+ * The package ships with zero runtime dependencies (react and react-reconciler
+ * are peers) and a small dev-only graph. Every package in the lockfile must be one of
  * the reviewed entries below, come from the public npm registry with an
  * integrity hash, and carry no install scripts or optional/nested deps.
  * Adding a package therefore requires editing this allowlist in the same
@@ -18,15 +18,18 @@ const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
 
 // name -> why it is allowed
 const ALLOWED = new Map([
-	['react', 'peer dependency; the only runtime package'],
+	['react', 'peer dependency; React runtime'],
+	['react-reconciler', 'peer dependency; React host-config reconciler'],
+	['scheduler', 'transitive dependency of react-reconciler'],
 	['typescript', 'dev: compiler'],
 	['@types/node', 'dev: Node type definitions'],
 	['@types/react', 'dev: React type definitions'],
+	['@types/react-reconciler', 'dev: react-reconciler type definitions'],
 	['csstype', 'dev: transitive @types/react'],
 	['undici-types', 'dev: transitive @types/node'],
 ])
 
-const REQUIRED_RUNTIME = new Set(['react'])
+const REQUIRED_PEERS = new Set(['react', 'react-reconciler'])
 const REGISTRY = 'https://registry.npmjs.org/'
 const violations = []
 
@@ -34,10 +37,13 @@ if (pkg.dependencies !== undefined && Object.keys(pkg.dependencies).length > 0) 
 	violations.push(`runtime dependencies are forbidden, found: ${Object.keys(pkg.dependencies).join(', ')}`)
 }
 for (const peer of Object.keys(pkg.peerDependencies ?? {})) {
-	if (!REQUIRED_RUNTIME.has(peer)) violations.push(`unexpected peer dependency: ${peer}`)
+	if (!REQUIRED_PEERS.has(peer)) violations.push(`unexpected peer dependency: ${peer}`)
+}
+for (const peer of REQUIRED_PEERS) {
+	if (pkg.peerDependencies?.[peer] === undefined) violations.push(`missing peer dependency: ${peer}`)
 }
 for (const dev of Object.keys(pkg.devDependencies ?? {})) {
-	if (dev !== 'react' && !ALLOWED.has(dev)) violations.push(`dev dependency not in allowlist: ${dev}`)
+	if (!ALLOWED.has(dev)) violations.push(`dev dependency not in allowlist: ${dev}`)
 }
 
 for (const [key, entry] of Object.entries(lock.packages ?? {})) {
