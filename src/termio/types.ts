@@ -133,7 +133,6 @@ export type CursorAction =
   | {readonly type: 'cursorRow'; readonly row: number}
   | {readonly type: 'cursorSave'}
   | {readonly type: 'cursorRestore'}
-  | {readonly type: 'cursorVisibility'; readonly visible: boolean}
   | {readonly type: 'cursorStyle'; readonly style: CursorStyle; readonly blinking: boolean}
 
 /** Erase actions. `target: 'scrollback'` erases the whole scrollback. */

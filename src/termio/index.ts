@@ -28,3 +28,4 @@ export type {
   UnknownAction,
 } from './types.ts'
 export {colorsEqual, defaultStyle, stylesEqual} from './types.ts'
+export {createParser, StreamingParser, type Parser} from './parser.ts'
