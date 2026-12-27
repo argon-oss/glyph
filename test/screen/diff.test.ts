@@ -5,6 +5,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {defaultStyle, type TextStyle} from '../../src/termio/index.ts'
+import {shouldClearScreen, type Frame} from '../../src/frame/index.ts'
 import {createScreen, diff, getCell, setCell, setText} from './helpers.ts'
 
 function styleWith(patch: Partial<TextStyle>): TextStyle {
@@ -215,6 +216,55 @@ test('a cleared cell emits a plain space, coalesced with adjacent cleared cells'
   setText(next, 0, 0, 'a', defaultStyle())
   assert.deepEqual(diff(prev, next), [
     {type: 'text', x: 1, y: 0, text: '   ', style: defaultStyle(), hyperlink: undefined},
+  ])
+})
+
+test('a narrower next screen erases the columns that only prev had, with no clear', () => {
+  const prev = createScreen(5, 1)
+  const next = createScreen(3, 1)
+  setText(prev, 0, 0, 'abcde', defaultStyle())
+  setText(next, 0, 0, 'abc', defaultStyle())
+  assert.deepEqual(diff(prev, next), [
+    {type: 'text', x: 3, y: 0, text: '  ', style: defaultStyle(), hyperlink: undefined},
+  ])
+  const viewport = {width: 10, height: 2}
+  const prevFrame: Frame = {screen: prev, viewport, cursor: {x: 0, y: 0, visible: true}, clear: null}
+  assert.equal(
+    shouldClearScreen(prevFrame, {screen: next, viewport, cursor: {x: 0, y: 0, visible: true}}),
+    null,
+  )
+})
+
+test('a shorter next screen erases the rows that only prev had', () => {
+  const prev = createScreen(2, 3)
+  const next = createScreen(2, 1)
+  setText(prev, 0, 0, 'ab', defaultStyle())
+  setText(prev, 0, 1, 'cd', defaultStyle())
+  setText(prev, 0, 2, 'ef', defaultStyle())
+  setText(next, 0, 0, 'ab', defaultStyle())
+  assert.deepEqual(diff(prev, next), [
+    {type: 'text', x: 0, y: 1, text: '  ', style: defaultStyle(), hyperlink: undefined},
+    {type: 'text', x: 0, y: 2, text: '  ', style: defaultStyle(), hyperlink: undefined},
+  ])
+})
+
+test('a wide pair removed by shrinking erases both pair columns', () => {
+  const prev = createScreen(4, 1)
+  const next = createScreen(2, 1)
+  setText(prev, 0, 0, 'ab中', defaultStyle())
+  setText(next, 0, 0, 'ab', defaultStyle())
+  // The removed head sat at column 2, its tail at column 3: both are blanked.
+  assert.deepEqual(diff(prev, next), [
+    {type: 'text', x: 2, y: 0, text: '  ', style: defaultStyle(), hyperlink: undefined},
+  ])
+})
+
+test('a decomposed cluster coalesces by columns, not UTF-16 length, into one patch', () => {
+  const prev = createScreen(4, 1)
+  const next = createScreen(4, 1)
+  setText(next, 0, 0, 'e\u0301xy', defaultStyle())
+  assert.deepEqual(diff(prev, next), [
+    {type: 'text', x: 0, y: 0, text: 'e\u0301xy', style: defaultStyle(), hyperlink: undefined},
   ])
 })
 

@@ -14,23 +14,31 @@
  *   patch. A wide head therefore differs from a narrow cell, from a plain
  *   space and from an empty cell, so replacing either half of a pair always
  *   rewrites the head column and never leaves an orphan on the terminal.
- * - `diff(prev, next)` walks `next` in row-major order (rows top to bottom,
- *   columns left to right), comparing at each head column `x` the visual of
- *   `next` with the visual of `prev` at the same `x`; `prev === undefined`
- *   or a cell outside `prev` reads as the empty visual. A differing visual
- *   is emitted as a `text` patch anchored at `x`: on a first frame that is
- *   every painted cell (blank default-styled spaces equal the empty visual
- *   and are not emitted), and afterwards it is every cell that changed,
- *   including a cell that became blank (the terminal keeps the old glyph
- *   until a space is written over it).
+ * - `diff(prev, next)` walks the union rectangle of the two screens in
+ *   row-major order (rows `0..max(prev.height, next.height)`, columns
+ *   `0..max(prev.width, next.width)`), comparing at each head column `x`
+ *   the visual of `next` with the visual of `prev` at the same `x`. Outside
+ *   `next` the current visual is the empty visual, so cells that exist only
+ *   in `prev` (a narrower or shorter `next`) are erased with blank patches
+ *   instead of lingering on the terminal; outside `prev` — or when
+ *   `prev === undefined` — the previous visual is likewise empty. Tails are
+ *   skipped only within `next`, and head advance uses the next cell's width
+ *   (or 1 outside `next`). A differing visual is emitted as a `text` patch
+ *   anchored at `x`: on a first frame that is every painted cell (blank
+ *   default-styled spaces equal the empty visual and are not emitted), and
+ *   afterwards it is every cell that changed, including a cell that became
+ *   blank (the terminal keeps the old glyph until a space is written over
+ *   it).
  * - Consecutive differing narrow cells on the same row merge into one patch
  *   when their columns are adjacent and their style and hyperlink are
- *   equal. A wide visual is always a patch of its own. Each patch carries
- *   the style and hyperlink of its first cell.
- * - No `cursor` or `clear` patch is produced here; `frame/` owns them. With
- *   screens of different sizes each `next` cell is still compared with the
- *   `prev` cell at the same coordinates; `shouldClearScreen` in `frame/`
- *   decides that the terminal itself must be cleared.
+ *   equal. Adjacency is tracked in columns (the run's end column), never in
+ *   UTF-16 length, so a decomposed cluster such as `e` + combining acute
+ *   does not split a run. A wide visual is always a patch of its own. Each
+ *   patch carries the style and hyperlink of its first cell.
+ * - No `cursor` or `clear` patch is produced here; `frame/` owns them.
+ *   Cells that exist only in `prev` are erased by `diff` itself;
+ *   `shouldClearScreen` in `frame/` handles the remaining full-repaint
+ *   cases: viewport changes and screens larger than their viewport.
  */
 
 import {defaultStyle, stylesEqual} from '../termio/index.ts'
@@ -75,6 +83,9 @@ type Run = {
   readonly x: number
   readonly y: number
   text: string
+  // End column (`x` plus the columns covered): adjacency in the terminal
+  // grid, which a cluster's UTF-16 length does not measure.
+  end: number
   readonly style: TextStyle
   readonly hyperlink: string | undefined
 }
@@ -105,11 +116,12 @@ function emit(sweep: Sweep, x: number, y: number, cell: Visual): void {
     cell.width === 1 &&
     run !== null &&
     run.y === y &&
-    run.x + run.text.length === x &&
+    run.end === x &&
     run.hyperlink === cell.hyperlink &&
     stylesEqual(run.style, cell.style)
   ) {
     run.text += cell.text
+    run.end = x + 1
     return
   }
   flush(sweep)
@@ -117,7 +129,7 @@ function emit(sweep: Sweep, x: number, y: number, cell: Visual): void {
     sweep.patches.push({type: 'text', x, y, text: cell.text, style: cell.style, hyperlink: cell.hyperlink})
     return
   }
-  sweep.run = {x, y, text: cell.text, style: cell.style, hyperlink: cell.hyperlink}
+  sweep.run = {x, y, text: cell.text, style: cell.style, hyperlink: cell.hyperlink, end: x + 1}
 }
 
 /**
@@ -127,22 +139,35 @@ function emit(sweep: Sweep, x: number, y: number, cell: Visual): void {
  */
 export function diff(prev: Screen | undefined, next: Screen): Patch[] {
   const sweep: Sweep = {patches: [], run: null}
-  for (let y = 0; y < next.height; y++) {
+  const unionWidth = Math.max(prev?.width ?? 0, next.width)
+  const unionHeight = Math.max(prev?.height ?? 0, next.height)
+  for (let y = 0; y < unionHeight; y++) {
     let x = 0
-    while (x < next.width) {
-      const cell = cellAt(next, cellIndex(next, x, y))
-      if (cell.width === 0) {
-        // A spacer tail belongs to the head at x - 1; never emitted alone.
-        x += 1
-        continue
+    while (x < unionWidth) {
+      const inNext = x < next.width && y < next.height
+      let current: Visual
+      let advance: number
+      if (inNext) {
+        const cell = cellAt(next, cellIndex(next, x, y))
+        if (cell.width === 0) {
+          // A spacer tail belongs to the head at x - 1; never emitted alone.
+          x += 1
+          continue
+        }
+        current = visualAt(next, x, y)
+        advance = cell.width === 2 ? 2 : 1
+      } else {
+        // Outside `next` nothing is painted: the current visual is empty,
+        // which erases whatever `prev` left at this column.
+        current = EMPTY_VISUAL
+        advance = 1
       }
-      const current = visualAt(next, x, y)
       if (!sameVisual(visualAt(prev, x, y), current)) {
         emit(sweep, x, y, current)
       } else {
         flush(sweep)
       }
-      x += cell.width === 2 ? 2 : 1
+      x += advance
     }
     flush(sweep)
   }

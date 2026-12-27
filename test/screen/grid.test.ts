@@ -129,6 +129,30 @@ test('setText throws RangeError on newline or carriage return', () => {
   )
 })
 
+test('setText rejects control characters before writing anything', () => {
+  const screen = createScreen(4, 1)
+  setText(screen, 0, 0, 'ab', defaultStyle())
+  for (const bad of ['z\tq', 'z\u001Bq', 'z\u0000q', 'z\u007Fq', 'z\u0085q']) {
+    assert.throws(() => setText(screen, 0, 0, bad, defaultStyle()), RangeError, JSON.stringify(bad))
+    // Even the valid prefix before the control was not written.
+    assert.deepEqual([0, 1].map((x) => getCell(screen, x, 0)?.text), ['a', 'b'])
+  }
+})
+
+test('combining marks, a ZWJ emoji and a variation selector still attach', () => {
+  const screen = createScreen(6, 1)
+  setText(screen, 0, 0, 'e\u0301', defaultStyle())
+  assert.equal(getCell(screen, 0, 0)?.text, 'e\u0301')
+  setText(screen, 1, 0, '👨‍👩‍👧', defaultStyle())
+  assert.equal(getCell(screen, 1, 0)?.text, '👨‍👩‍👧')
+  assert.equal(getCell(screen, 1, 0)?.width, 2)
+  assert.equal(getCell(screen, 2, 0)?.width, 0)
+  setText(screen, 3, 0, 'a\uFE0F', defaultStyle())
+  assert.equal(getCell(screen, 3, 0)?.text, 'a\uFE0F')
+  setText(screen, 4, 0, '❤️', defaultStyle())
+  assert.equal(getCell(screen, 4, 0)?.text, '❤️')
+})
+
 test('setText applies style, hyperlink and noSelect to head and tail', () => {
   const screen = createScreen(4, 1)
   const bold = styleWith({bold: true, bg: {type: 'named', name: 'blue'}})
