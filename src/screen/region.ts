@@ -9,7 +9,10 @@
  *   a region boundary never leaves an orphaned head or tail. `clearRegion`
  *   and `blitRegion` get this from `setCell`; `shiftRows` moves whole rows,
  *   and pairs never cross rows; `fillBackground` and `markNoSelect` change
- *   only style or selection metadata and never the cluster shape.
+ *   only style or selection metadata and never the cluster shape. Metadata
+ *   is uniform across a pair, as in `setCell`: when a rect contains either
+ *   half, both halves change together, so a pair always shares its
+ *   background and selection flag.
  */
 
 import type {Color} from '../termio/index.ts'
@@ -69,14 +72,23 @@ export function blitRegion(
 ): void {
   const area = clampRect(srcRect, src)
   if (area.width === 0 || area.height === 0) return
+  // Snapshot the whole clamped source region before writing anything:
+  // snapshotting one row at a time still smears when a screen is blitted
+  // onto itself shifted down across rows.
+  const snapshot: Cell[][] = []
   for (let row = 0; row < area.height; row++) {
-    const targetY = destY + row
-    if (!inBounds(screen, 0, targetY)) continue
     const sourceY = area.y + row
     const line: Cell[] = []
     for (let column = 0; column < area.width; column++) {
       line.push(cellAt(src, cellIndex(src, area.x + column, sourceY)))
     }
+    snapshot.push(line)
+  }
+  for (let row = 0; row < area.height; row++) {
+    const targetY = destY + row
+    if (!inBounds(screen, 0, targetY)) continue
+    const line = snapshot[row]
+    if (line === undefined) continue
     for (let column = 0; column < line.length; column++) {
       const cell = line[column]
       if (cell === undefined) continue
@@ -158,13 +170,26 @@ function moveRowSpan(screen: Screen, fromRow: number, toRow: number, rows: numbe
   cells.flags.copyWithin(to, from, from + length)
 }
 
+/** Set or clear the `noSelect` flag of the one cell at `(x, y)`. */
+function applyNoSelect(screen: Screen, x: number, y: number, mark: boolean): void {
+  if (!inBounds(screen, x, y)) return
+  const index = cellIndex(screen, x, y)
+  const flags = screen.cells.flags[index]
+  if (flags === undefined) {
+    throw new RangeError(`markNoSelect: missing cell storage at (${x}, ${y})`)
+  }
+  screen.cells.flags[index] = mark ? flags | NO_SELECT_BIT : flags & ~NO_SELECT_BIT
+}
+
 /**
  * Set or clear the `noSelect` flag in `rect`.
  *
  * `'from-left-edge'` marks from column 0 through the rect's right edge on
  * every row the rect touches; `true` and `false` apply to the clamped rect
  * itself. Only the flag changes: text, style, hyperlink and wide pairing are
- * untouched, and the flag is not propagated to the other half of a wide pair.
+ * untouched. A wide pair always shares the flag, so when the rect contains
+ * either half — including under `'from-left-edge'` and for a `false` clear —
+ * both halves are set or cleared, even if the partner lies outside the rect.
  */
 export function markNoSelect(screen: Screen, rect: Rectangle, mode: boolean | 'from-left-edge'): void {
   const area = clampRect(rect, screen)
@@ -174,12 +199,10 @@ export function markNoSelect(screen: Screen, rect: Rectangle, mode: boolean | 'f
   const mark = mode !== false
   for (let y = area.y; y < area.y + area.height; y++) {
     for (let x = from; x < to; x++) {
-      const index = cellIndex(screen, x, y)
-      const flags = screen.cells.flags[index]
-      if (flags === undefined) {
-        throw new RangeError(`markNoSelect: missing cell storage at (${x}, ${y})`)
-      }
-      screen.cells.flags[index] = mark ? flags | NO_SELECT_BIT : flags & ~NO_SELECT_BIT
+      const width = screen.cells.widths[cellIndex(screen, x, y)]
+      applyNoSelect(screen, x, y, mark)
+      if (width === 2) applyNoSelect(screen, x + 1, y, mark)
+      else if (width === 0) applyNoSelect(screen, x - 1, y, mark)
     }
   }
 }
@@ -187,17 +210,25 @@ export function markNoSelect(screen: Screen, rect: Rectangle, mode: boolean | 'f
 /**
  * Give every cell of `rect` the background `color`, keeping its text, other
  * style attributes, hyperlink and selection flag. Empty cells stay blank
- * spaces with the new background. Cells are updated independently: a wide
- * pair cut by the boundary keeps its pairing, and only the inside half
- * changes background.
+ * spaces with the new background. A wide pair always shares one style, so
+ * when the rect contains either half, both halves take the new background
+ * (the partner keeps its own text and width classification); the pairing
+ * itself is unchanged. Because the head carries the change, it is visible
+ * through the visual diff instead of being lost on the never-emitted tail.
  */
 export function fillBackground(screen: Screen, rect: Rectangle, color: Color): void {
   const area = clampRect(rect, screen)
+  const fillAt = (x: number, y: number): void => {
+    const index = cellIndex(screen, x, y)
+    const existing = cellAt(screen, index)
+    writeRaw(screen, index, {...existing, style: {...existing.style, bg: color}})
+  }
   for (let y = area.y; y < area.y + area.height; y++) {
     for (let x = area.x; x < area.x + area.width; x++) {
-      const index = cellIndex(screen, x, y)
-      const existing = cellAt(screen, index)
-      writeRaw(screen, index, {...existing, style: {...existing.style, bg: color}})
+      const existing = cellAt(screen, cellIndex(screen, x, y))
+      fillAt(x, y)
+      if (existing.width === 2 && inBounds(screen, x + 1, y)) fillAt(x + 1, y)
+      else if (existing.width === 0 && inBounds(screen, x - 1, y)) fillAt(x - 1, y)
     }
   }
 }

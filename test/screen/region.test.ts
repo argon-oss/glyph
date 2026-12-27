@@ -10,6 +10,7 @@ import {
   blitRegion,
   clearRegion,
   createScreen,
+  diff,
   fillBackground,
   getCell,
   markNoSelect,
@@ -139,6 +140,15 @@ test('blitRegion from a screen onto itself behaves like a copy', () => {
   assert.equal(rowTexts(screen, 0).join(''), 'aabcd')
 })
 
+test('blitRegion onto itself shifted down across rows copies the snapshot, not a smear', () => {
+  const screen = createScreen(2, 3)
+  setText(screen, 0, 0, 'a0', defaultStyle())
+  setText(screen, 0, 1, 'b0', defaultStyle())
+  setText(screen, 0, 2, 'c0', defaultStyle())
+  blitRegion(screen, screen, {x: 0, y: 0, width: 2, height: 2}, 0, 1)
+  assert.deepEqual([0, 1, 2].map((y) => rowTexts(screen, y).join('')), ['a0', 'a0', 'b0'])
+})
+
 test('shiftRows with a positive count scrolls content up and empties the bottom', () => {
   const screen = createScreen(2, 4)
   for (let y = 0; y < 4; y++) setText(screen, 0, y, `r${y}`, defaultStyle())
@@ -243,6 +253,53 @@ test('fillBackground preserves wide pairing when the region cuts a pair', () => 
   fillBackground(screen, {x: 0, y: 0, width: 1, height: 1}, red)
   assert.equal(getCell(screen, 0, 0)?.width, 2)
   assert.equal(getCell(screen, 1, 0)?.width, 0)
-  assert.equal(getCell(screen, 0, 0)?.style.bg.type, 'named')
-  assert.equal(getCell(screen, 1, 0)?.style.bg.type, 'default')
+  assert.deepEqual(getCell(screen, 0, 0)?.style.bg, red)
+  assert.deepEqual(getCell(screen, 1, 0)?.style.bg, red)
+})
+
+test('markNoSelect on a wide head marks its tail, and clearing the tail only clears both', () => {
+  const screen = createScreen(4, 1)
+  setText(screen, 0, 0, '中a', defaultStyle())
+  markNoSelect(screen, {x: 0, y: 0, width: 1, height: 1}, true)
+  assert.equal(getCell(screen, 0, 0)?.noSelect, true)
+  assert.equal(getCell(screen, 1, 0)?.noSelect, true)
+  assert.equal(getCell(screen, 2, 0)?.noSelect, false)
+  markNoSelect(screen, {x: 1, y: 0, width: 1, height: 1}, false)
+  assert.equal(getCell(screen, 0, 0)?.noSelect, false)
+  assert.equal(getCell(screen, 1, 0)?.noSelect, false)
+})
+
+test('markNoSelect from-left-edge propagates to the tail of a pair cut by the right edge', () => {
+  const screen = createScreen(5, 1)
+  setText(screen, 0, 0, '中ab', defaultStyle())
+  markNoSelect(screen, {x: 0, y: 0, width: 1, height: 1}, 'from-left-edge')
+  assert.equal(getCell(screen, 0, 0)?.noSelect, true)
+  assert.equal(getCell(screen, 1, 0)?.noSelect, true)
+  assert.equal(getCell(screen, 2, 0)?.noSelect, false)
+})
+
+test('fillBackground on a wide tail only changes both halves and the head diffs', () => {
+  const prev = createScreen(3, 1)
+  const next = createScreen(3, 1)
+  setText(prev, 0, 0, '中', defaultStyle())
+  setText(next, 0, 0, '中', defaultStyle())
+  const red = {type: 'named' as const, name: 'red' as const}
+  fillBackground(next, {x: 1, y: 0, width: 1, height: 1}, red)
+  const filled = {...defaultStyle(), bg: red}
+  assert.deepEqual(getCell(next, 0, 0)?.style, filled)
+  assert.deepEqual(getCell(next, 1, 0)?.style, filled)
+  assert.deepEqual(diff(prev, next), [
+    {type: 'text', x: 0, y: 0, text: '中', style: filled, hyperlink: undefined},
+  ])
+})
+
+test('fillBackground across a pair boundary updates both halves of each cut pair', () => {
+  const screen = createScreen(5, 1)
+  setText(screen, 0, 0, '中文a', defaultStyle())
+  const red = {type: 'named' as const, name: 'red' as const}
+  // Columns 1..2: the tail of the first pair and the head of the second.
+  fillBackground(screen, {x: 1, y: 0, width: 2, height: 1}, red)
+  for (const x of [0, 1, 2, 3]) assert.deepEqual(getCell(screen, x, 0)?.style.bg, red, `column ${x}`)
+  assert.deepEqual(getCell(screen, 4, 0)?.style.bg, {type: 'default'})
+  assert.deepEqual([0, 1, 2, 3, 4].map((x) => getCell(screen, x, 0)?.width), [2, 0, 2, 0, 1])
 })
