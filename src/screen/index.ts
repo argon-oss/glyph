@@ -19,3 +19,10 @@ export {
 export {setText, type SetTextOptions} from './text.ts'
 export type {CharPool, LinkPool, Pools, StylePool} from './pools.ts'
 export type {ClearPatch, CursorPatch, Patch, TextPatch} from './patch.ts'
+export {
+  blitRegion,
+  clearRegion,
+  fillBackground,
+  markNoSelect,
+  shiftRows,
+} from './region.ts'
