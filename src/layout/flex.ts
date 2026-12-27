@@ -443,11 +443,11 @@ function autoAxisConstraint(
   const isCross = axis === ctx.axes.cross
   if (isCross && align === 'stretch' && !ctx.axes.wrap && ctx.fixedCross !== null) {
     // A stretched child of a single-line container with a definite cross size
-    // is already exact in the cross axis while its main size is measured.
-    return exactSize(ctx.fixedCross + box.margin)
+    // fills that content size including its own margins.
+    return exactSize(ctx.fixedCross)
   }
   const avail = axis === ctx.axes.main ? ctx.availMain : ctx.availCross
-  return avail === null ? UNCONSTRAINED : atMostSize(avail + box.margin)
+  return avail === null ? UNCONSTRAINED : atMostSize(avail)
 }
 
 // -- Step 2: collect items into lines -------------------------------------------------------
@@ -664,10 +664,10 @@ function resolveCross(ctx: Context, lines: Line[], performLayout: boolean): numb
         styled !== null
           ? exactSize(styled + item.crossBox.margin)
           : stretchNow && ctx.fixedCross !== null
-            ? exactSize(ctx.fixedCross + item.crossBox.margin)
+            ? exactSize(ctx.fixedCross)
             : ctx.availCross === null
               ? UNCONSTRAINED
-              : atMostSize(ctx.availCross + item.crossBox.margin)
+              : atMostSize(ctx.availCross)
       const laysOutNow = performLayout && !(item.align === 'stretch' && styled === null && !stretchNow)
       const constraints = axisConstraints(ctx, exactSize(item.main + item.mainBox.margin), crossConstraint)
       const result = layoutNode(item.node, constraints.width, constraints.height, ctx.childRef, laysOutNow)
@@ -690,7 +690,7 @@ function resolveCross(ctx: Context, lines: Line[], performLayout: boolean): numb
         const constraints = axisConstraints(
           ctx,
           exactSize(item.main + item.mainBox.margin),
-          exactSize(line.crossSize + item.crossBox.margin),
+          exactSize(line.crossSize),
         )
         const result = layoutNode(item.node, constraints.width, constraints.height, ctx.childRef, true)
         item.cross = extent(result, ctx.axes.cross)
@@ -860,6 +860,7 @@ function absoluteAxisConstraint(
   const styled = definiteSize(box)
   if (styled !== null) return exactSize(styled + box.margin)
   if (start !== null && end !== null) {
+    // The insets bound the margin box; the node's own margins shrink the border box.
     return exactSize(Math.max(0, cbSize - start - end) + box.margin)
   }
   const available = Math.max(0, cbSize - (start ?? 0) - (end ?? 0))
