@@ -1,17 +1,15 @@
 /**
  * Pools: interning is by value, ids are stable, and pools survive reset and
- * resize of the screen that owns them.
+ * resize of the screen that owns them. Observed through the public grid
+ * functions that write cells, and through the pools a `Screen` owns.
  */
 
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {defaultStyle, type TextStyle} from '../../src/termio/index.ts'
 import {
-  createPools,
   createScreen,
   getCell,
-  internLink,
-  internStyle,
   resetScreen,
   resizeScreen,
   setCell,
@@ -22,37 +20,49 @@ function styleWith(patch: Partial<TextStyle>): TextStyle {
   return {...defaultStyle(), ...patch}
 }
 
+function cellWith(style: TextStyle, text = 'x'): {
+  text: string
+  width: 1
+  style: TextStyle
+  hyperlink: undefined
+  noSelect: false
+} {
+  return {text, width: 1, style, hyperlink: undefined, noSelect: false}
+}
+
 test('same style value interns to one id regardless of object identity', () => {
-  const pools = createPools()
-  const first = internStyle(pools, styleWith({bold: true}))
-  const second = internStyle(pools, {...styleWith({bold: true})})
-  assert.equal(first, second)
-  assert.equal(pools.styles.byId.length, 2)
+  const screen = createScreen(2, 1)
+  setCell(screen, 0, 0, cellWith(styleWith({bold: true})))
+  setCell(screen, 1, 0, cellWith({...styleWith({bold: true})}))
+  // Id 0 is the default style, id 1 the bold style shared by both cells.
+  assert.equal(screen.pools.styles.byId.length, 2)
+  assert.equal(screen.pools.styles.byId[1]?.bold, true)
 })
 
 test('different styles intern to different ids, including colour variants', () => {
-  const pools = createPools()
-  const ids = [
-    internStyle(pools, defaultStyle()),
-    internStyle(pools, styleWith({bold: true})),
-    internStyle(pools, styleWith({fg: {type: 'named', name: 'red'}})),
-    internStyle(pools, styleWith({bold: true, fg: {type: 'named', name: 'red'}})),
-    internStyle(pools, styleWith({fg: {type: 'named', name: 'blue'}})),
-    internStyle(pools, styleWith({fg: {type: 'indexed', index: 1}})),
-    internStyle(pools, styleWith({fg: {type: 'rgb', r: 1, g: 0, b: 0}})),
-    internStyle(pools, styleWith({underline: 'curly'})),
+  const screen = createScreen(8, 1)
+  const styles: TextStyle[] = [
+    defaultStyle(),
+    styleWith({bold: true}),
+    styleWith({fg: {type: 'named', name: 'red'}}),
+    styleWith({bold: true, fg: {type: 'named', name: 'red'}}),
+    styleWith({fg: {type: 'named', name: 'blue'}}),
+    styleWith({fg: {type: 'indexed', index: 1}}),
+    styleWith({fg: {type: 'rgb', r: 1, g: 0, b: 0}}),
+    styleWith({underline: 'curly'}),
   ]
-  assert.deepEqual(ids, [0, 1, 2, 3, 4, 5, 6, 7])
+  styles.forEach((style, x) => setCell(screen, x, 0, cellWith(style)))
+  assert.equal(screen.pools.styles.byId.length, styles.length)
+  assert.deepEqual(screen.pools.styles.byId, styles)
 })
 
 test('style id 0 is the default style', () => {
-  const pools = createPools()
-  assert.equal(internStyle(pools, defaultStyle()), 0)
-  assert.deepEqual(pools.styles.byId[0], defaultStyle())
+  const screen = createScreen(1, 1)
+  assert.equal(screen.pools.styles.byId.length, 1)
+  assert.deepEqual(screen.pools.styles.byId[0], defaultStyle())
 })
 
 test('characters and hyperlinks intern once by value', () => {
-  const pools = createPools()
   const screen = createScreen(4, 1)
   setText(screen, 0, 0, 'aa', defaultStyle(), {hyperlink: 'https://example.test'})
   const before = {
@@ -69,10 +79,10 @@ test('characters and hyperlinks intern once by value', () => {
     },
     before,
   )
-  assert.equal(pools.links.byId[0], undefined)
-  assert.equal(internLink(pools, 'https://a.test'), 1)
-  assert.equal(internLink(pools, 'https://a.test'), 1)
-  assert.equal(internLink(pools, 'https://b.test'), 2)
+  assert.deepEqual(screen.pools.chars.byId, [' ', 'a'])
+  assert.deepEqual(screen.pools.links.byId, [undefined, 'https://example.test'])
+  assert.equal(screen.pools.chars.toId.get('a'), 1)
+  assert.equal(screen.pools.links.toId.get('https://example.test'), 1)
 })
 
 test('resetScreen and resizeScreen keep the pools and empty the grid', () => {
