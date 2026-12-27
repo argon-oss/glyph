@@ -32,6 +32,7 @@ import type {
   LayoutInternals,
   LayoutMeasureMode,
   LayoutMeasureResult,
+  FlexBasis,
   Length,
   NodeStyle,
   PhysicalAxis,
@@ -387,6 +388,22 @@ function createItem(ctx: Context, child: LayoutInternals): Item {
   }
 }
 
+type MutableStyleFields = {width?: Length; height?: Length; flexBasis?: FlexBasis}
+
+/**
+ * A read-only view of a node with a few style fields replaced. Used only for
+ * measurement passes, which never write boxes, so sharing the records is safe.
+ */
+function styleView(node: LayoutInternals, patch: MutableStyleFields): LayoutInternals {
+  return {
+    style: {...node.style, ...patch},
+    children: node.children,
+    measure: node.measure,
+    computed: node.computed,
+    rounded: node.rounded,
+  }
+}
+
 function flexBaseOf(ctx: Context, child: LayoutInternals, mainBox: BoxModel, align: Align): number {
   const basis = child.style.flexBasis
   if (basis.kind === 'points') return Math.max(basis.value, mainBox.pb)
@@ -399,10 +416,18 @@ function flexBaseOf(ctx: Context, child: LayoutInternals, mainBox: BoxModel, ali
     if (styled !== null) return styled
   }
   // Content sizing: measure the subtree under the constraints it would
-  // inherit if its main size were auto.
-  const width = autoAxisConstraint(ctx, 'row', child, align)
-  const height = autoAxisConstraint(ctx, 'column', child, align)
-  const measured = layoutNode(child, width, height, ctx.childRef, false)
+  // inherit if its main size were auto. `flex-basis: content` ignores the
+  // item's own main size property, so measure a view without it.
+  const content =
+    basis.kind === 'content'
+      ? styleView(child, {
+          flexBasis: {kind: 'auto'},
+          ...(ctx.axes.main === 'row' ? {width: {kind: 'auto'}} : {height: {kind: 'auto'}}),
+        })
+      : child
+  const width = autoAxisConstraint(ctx, 'row', content, align)
+  const height = autoAxisConstraint(ctx, 'column', content, align)
+  const measured = layoutNode(content, width, height, ctx.childRef, false)
   return Math.max(extent(measured, ctx.axes.main), mainBox.pb)
 }
 
@@ -790,12 +815,14 @@ function layoutAbsolute(
     true,
   )
 
+  // The containing block is the parent's padding box: insets measure from the
+  // inside of the border, and percentages resolve against the padding box.
   const mainRow = ctx.axes.main === 'row'
   const innerWidth = mainRow ? innerMain : innerCross
   const innerHeight = mainRow ? innerCross : innerMain
   const staticX = staticPosition(
     ctx,
-    ctx.axes.main === 'row' ? 'main' : 'cross',
+    mainRow ? 'main' : 'cross',
     result.width + rowBox.margin,
     innerWidth,
     rowBox.marginStart,
@@ -803,35 +830,25 @@ function layoutAbsolute(
   )
   const staticY = staticPosition(
     ctx,
-    ctx.axes.main === 'column' ? 'main' : 'cross',
+    mainRow ? 'cross' : 'main',
     result.height + colBox.margin,
     innerHeight,
     colBox.marginStart,
     colBox.marginEnd,
   )
 
-  const rowOffset = ctx.axes.cross === 'row' ? ctx.crossBox : ctx.mainBox
-  const colOffset = ctx.axes.cross === 'column' ? ctx.crossBox : ctx.mainBox
-  child.computed.left = absolutePosition(
-    left,
-    right,
-    ctx.style.border.left,
-    cbWidth,
-    result.width,
-    rowBox.marginStart,
-    rowBox.marginEnd,
-    staticX,
-  ) + rowOffset.pbStart - ctx.crossBox.pbStart * 0
-  child.computed.top = absolutePosition(
-    top,
-    bottom,
-    ctx.style.border.top,
-    cbHeight,
-    result.height,
-    colBox.marginStart,
-    colBox.marginEnd,
-    staticY,
-  ) + colOffset.pbStart - ctx.crossBox.pbStart * 0
+  child.computed.left =
+    left !== null
+      ? ctx.style.border.left + left + rowBox.marginStart
+      : right !== null
+        ? width - ctx.style.border.right - right - rowBox.marginEnd - result.width
+        : staticX
+  child.computed.top =
+    top !== null
+      ? ctx.style.border.top + top + colBox.marginStart
+      : bottom !== null
+        ? height - ctx.style.border.bottom - bottom - colBox.marginEnd - result.height
+        : staticY
 }
 
 function absoluteAxisConstraint(
@@ -849,24 +866,12 @@ function absoluteAxisConstraint(
   return atMostSize(available + box.margin)
 }
 
-function absolutePosition(
-  start: number | null,
-  end: number | null,
-  cbStart: number,
-  cbSize: number,
-  size: number,
-  marginStart: number,
-  marginEnd: number,
-  staticPos: number,
-): number {
-  if (start !== null) return cbStart + start + marginStart
-  if (end !== null) return cbStart + cbSize - end - marginEnd - size
-  return staticPos
-}
-
 /**
  * Static position of an absolutely positioned child along one of the
- * container's flex axes, relative to the container's border box.
+ * container's flex axes, relative to the container's border box. It is where
+ * the child would sit if it were the only flex item: main-axis static
+ * position follows `justify-content`, cross-axis follows the container's
+ * `align-items`.
  */
 function staticPosition(
   ctx: Context,
@@ -877,18 +882,14 @@ function staticPosition(
   marginEnd: number,
 ): number {
   const free = innerSize - outerSize
+  const pbStart = axisKind === 'main' ? ctx.mainBox.pbStart : ctx.crossBox.pbStart
   const reverse = axisKind === 'main' ? ctx.axes.mainFlow === 'reverse' : ctx.axes.wrapReverse
-  const pbStart = ctx.crossBox.pbStart
-  let offset: number
-  if (axisKind === 'main') {
-    offset = axisOffset(ctx.style.justifyContent, free)
-    const mainPbStart = ctx.mainBox.pbStart
-    if (reverse) return mainPbStart + innerSize - offset - outerSize + marginStart
-    return mainPbStart + offset + marginStart
-  }
-  offset = crossStaticOffset(ctx, free)
+  const offset = axisKind === 'main'
+    ? axisOffset(ctx.style.justifyContent, free)
+    : crossStaticOffset(ctx, free)
+  const inner = outerSize - marginStart - marginEnd
   const forward = pbStart + offset + marginStart
-  if (reverse) return 2 * pbStart + innerSize - forward - (outerSize - marginStart - marginEnd) + marginStart - marginEnd
+  if (reverse) return 2 * pbStart + innerSize - forward - inner + marginStart - marginEnd
   return forward
 }
 

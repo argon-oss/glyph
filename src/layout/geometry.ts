@@ -25,10 +25,10 @@ export type Rectangle = Point & Size
 
 /** Edge insets, in terminal cells: padding, margin or border per side. */
 export type Edges = {
-  readonly top: number
-  readonly right: number
-  readonly bottom: number
-  readonly left: number
+  top: number
+  right: number
+  bottom: number
+  left: number
 }
 
 /** Uniform edges: all four sides equal. */
@@ -44,7 +44,7 @@ export function edges(a: number, b?: number, c?: number, d?: number): Edges {
   if (c === undefined) {
     return {top: a, right: b, bottom: a, left: b}
   }
-  return {top: a, right: b, bottom: c, left: d === undefined ? b : d}
+  return {top: a, right: b, bottom: c, left: d === undefined ? 0 : d}
 }
 
 /** Sum of two inset sets, side by side. */
