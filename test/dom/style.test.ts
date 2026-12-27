@@ -109,6 +109,41 @@ test('border decoration sets 1-cell borders unless a side is disabled', () => {
   assert.equal(layout.getComputedBorder(LayoutEdge.Bottom), 1)
 })
 
+test('border decoration overrides layout border except on sides disabled by borderSides', () => {
+  const box = createElement('glyph-box')
+  const layout = box.layout
+  assert.ok(layout !== null)
+  setStyle(box, {border: 'round', borderSides: {top: false}, layout: {border: 3, padding: 2}})
+  assert.equal(layout.getComputedBorder(LayoutEdge.Top), 3)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Right), 1)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Bottom), 1)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Left), 1)
+  assert.equal(layout.getComputedPadding(LayoutEdge.Top), 2)
+  setStyle(box, {layout: {border: 3, padding: 2}})
+  assert.equal(layout.getComputedBorder(LayoutEdge.Top), 3)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Right), 3)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Bottom), 3)
+  assert.equal(layout.getComputedBorder(LayoutEdge.Left), 3)
+})
+
+test('mutating the passed style object after setStyle does not change element.style', () => {
+  const box = createElement('glyph-box')
+  const layout = box.layout
+  assert.ok(layout !== null)
+  const passed = {layout: {padding: 2}, text: {bold: true}}
+  setStyle(box, passed)
+  passed.layout.padding = 9
+  passed.text.bold = false
+  assert.deepEqual(box.style, {layout: {padding: 2}, text: {bold: true}})
+  assert.notEqual(box.style, passed)
+  assert.notEqual(box.style.layout, passed.layout)
+  assert.notEqual(box.style.text, passed.text)
+  assert.equal(layout.getComputedPadding(LayoutEdge.Top), 2)
+  clearDirty(box)
+  setStyle(box, {layout: {padding: 2}, text: {bold: true}})
+  assert.equal(box.dirty, false)
+})
+
 test('borderText alone does not affect layout borders', () => {
   const box = createElement('glyph-box')
   const layout = box.layout

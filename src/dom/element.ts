@@ -91,6 +91,7 @@ export function setTextNodeValue(node: TextNode, text: string): void {
   markDirty(node)
 }
 
+// Invariant: when both `style.border` and `style.layout.border` are present, the decoration owns every side not disabled by `borderSides` (setting it to 1), while a side with `borderSides[side] === false` keeps the explicit `layout.border` value for that side.
 function applyLayoutStyle(layout: LayoutNode, style: ElementStyle): void {
   layout.resetStyle()
   if (style.layout !== undefined) layout.setStyle(style.layout)
@@ -113,6 +114,6 @@ export function setStyle(element: DOMElement, style: ElementStyle): void {
       throw error
     }
   }
-  state.style = style
+  state.style = structuredClone(style)
   markDirty(element)
 }
