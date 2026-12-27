@@ -331,8 +331,4 @@ The size of the reference is a specification to mine, not a target to match: gly
 
 ## Known open decisions
 
-Three decisions are still open and must be resolved before the slice that depends on them starts. None blocks `termio/` or `text/`.
-
-1. **`react-reconciler`.** Principle 1 allows `react` as the only runtime dependency. `react-reconciler` is a separate package. Either it is treated as part of the React runtime (the assumption the architecture is currently drawn on), or `glyph` implements its own host loop, which replaces `renderer/` and most of `session.ts`. Resolve before slice 4.
-2. **Text tables provenance.** `text/` owns its Unicode width tables. The rule "no runtime dependency" does not say where the data comes from. The default is a checked-in generator plus generated table, with the Unicode version recorded in the file header. Confirm the Unicode version target before slice 2; it determines golden expectations for ambiguous-width characters.
-3. **`Suspense` and `useSyncExternalStore` in the host config.** React 19 requires the reconciler to declare transition and suspension methods even if glyph renders synchronously. Decide whether `glyph` exposes them or explicitly refuses them with a typed error; they must not be silently stubbed. Resolve before slice 4.
+Open decisions live in [`docs/decisions.md`](./decisions.md). Each names the slice it blocks and a default. A decision is made by editing that file and moving the outcome into the binding sections of this document — not by quietly assuming an answer in code.
