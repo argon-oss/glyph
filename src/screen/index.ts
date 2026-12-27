@@ -26,3 +26,4 @@ export {
   markNoSelect,
   shiftRows,
 } from './region.ts'
+export {diff} from './diff.ts'
