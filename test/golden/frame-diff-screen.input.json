@@ -1,0 +1,70 @@
+{
+  "description": "Second frame over frame-colored-screen: the hyperlinked warning becomes a bare green ok, the styled wide row is cleared to a plain x, the background blank and the docs link stay. Cursor moves to row 3, column 1.",
+  "viewport": {"width": 14, "height": 4},
+  "cursor": {"x": 0, "y": 2, "visible": true},
+  "clear": null,
+  "previousRuns": [
+    {
+      "x": 0,
+      "y": 0,
+      "text": "glyph",
+      "style": {"bold": true, "fg": {"type": "named", "name": "brightCyan"}}
+    },
+    {"x": 5, "y": 0, "text": "terminal"},
+    {
+      "x": 0,
+      "y": 1,
+      "text": "warn",
+      "style": {"bold": true, "fg": {"type": "named", "name": "yellow"}},
+      "hyperlink": "https://example.test/warnings"
+    },
+    {
+      "x": 5,
+      "y": 1,
+      "text": "disk 90%",
+      "style": {"bg": {"type": "indexed", "index": 236}}
+    },
+    {
+      "x": 0,
+      "y": 2,
+      "text": "中a",
+      "style": {"underline": "single", "fg": {"type": "rgb", "r": 255, "g": 128, "b": 0}}
+    },
+    {"x": 4, "y": 2, "text": " ", "style": {"bg": {"type": "named", "name": "blue"}}},
+    {
+      "x": 0,
+      "y": 3,
+      "text": "docs",
+      "hyperlink": "https://example.test/docs"
+    }
+  ],
+  "runs": [
+    {
+      "x": 0,
+      "y": 0,
+      "text": "glyph",
+      "style": {"bold": true, "fg": {"type": "named", "name": "brightCyan"}}
+    },
+    {"x": 5, "y": 0, "text": "terminal"},
+    {
+      "x": 0,
+      "y": 1,
+      "text": "ok",
+      "style": {"bold": true, "fg": {"type": "named", "name": "green"}}
+    },
+    {
+      "x": 5,
+      "y": 1,
+      "text": "disk 90%",
+      "style": {"bg": {"type": "indexed", "index": 236}}
+    },
+    {"x": 0, "y": 2, "text": "x"},
+    {"x": 4, "y": 2, "text": " ", "style": {"bg": {"type": "named", "name": "blue"}}},
+    {
+      "x": 0,
+      "y": 3,
+      "text": "docs",
+      "hyperlink": "https://example.test/docs"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "description": "A four-row colored screen: bold title, a yellow hyperlink, a styled wide cluster, a background-styled blank. First frame of a 14x4 viewport with a visible cursor at row 4, column 11.",
+  "viewport": {"width": 14, "height": 4},
+  "cursor": {"x": 10, "y": 3, "visible": true},
+  "clear": "first-frame",
+  "runs": [
+    {
+      "x": 0,
+      "y": 0,
+      "text": "glyph",
+      "style": {"bold": true, "fg": {"type": "named", "name": "brightCyan"}}
+    },
+    {"x": 5, "y": 0, "text": "terminal"},
+    {
+      "x": 0,
+      "y": 1,
+      "text": "warn",
+      "style": {"bold": true, "fg": {"type": "named", "name": "yellow"}},
+      "hyperlink": "https://example.test/warnings"
+    },
+    {
+      "x": 5,
+      "y": 1,
+      "text": "disk 90%",
+      "style": {"bg": {"type": "indexed", "index": 236}}
+    },
+    {
+      "x": 0,
+      "y": 2,
+      "text": "中a",
+      "style": {"underline": "single", "fg": {"type": "rgb", "r": 255, "g": 128, "b": 0}}
+    },
+    {"x": 4, "y": 2, "text": " ", "style": {"bg": {"type": "named", "name": "blue"}}},
+    {
+      "x": 0,
+      "y": 3,
+      "text": "docs",
+      "hyperlink": "https://example.test/docs"
+    }
+  ]
+}
