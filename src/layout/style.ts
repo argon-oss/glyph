@@ -19,7 +19,6 @@ import type {
   LayoutStyle,
   Length,
   NodeStyle,
-  PhysicalAxis,
 } from './types.ts'
 
 const PERCENT_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%$/
@@ -85,46 +84,6 @@ type LengthKey =
   | 'bottom'
   | 'left'
 
-/** The sides an edge selector addresses, in physical order. */
-export function edgeSides(edge: LayoutEdge): readonly (keyof Edges)[] {
-  switch (edge) {
-    case 'all':
-      return ['top', 'right', 'bottom', 'left']
-    case 'horizontal':
-      return ['right', 'left']
-    case 'vertical':
-      return ['top', 'bottom']
-    case 'left':
-    case 'start':
-      return ['left']
-    case 'right':
-    case 'end':
-      return ['right']
-    case 'top':
-      return ['top']
-    case 'bottom':
-      return ['bottom']
-  }
-}
-
-/** Set one edge selector of an inset record to a non-negative amount. */
-export function setEdge(
-  target: Edges,
-  edge: LayoutEdge,
-  value: number,
-  property: string,
-): boolean {
-  const amount = requireNonNegative(value, property)
-  let changed = false
-  for (const side of edgeSides(edge)) {
-    if (target[side] !== amount) {
-      target[side] = amount
-      changed = true
-    }
-  }
-  return changed
-}
-
 type EdgeInputs = {
   readonly all: number | undefined
   readonly horizontal: number | undefined
@@ -144,6 +103,31 @@ const EDGE_ORDER: readonly (readonly [keyof EdgeInputs, LayoutEdge, string])[] =
   ['bottom', 'bottom', 'Bottom'],
   ['left', 'left', 'Left'],
 ]
+
+const EDGE_SIDES: Record<LayoutEdge, readonly (keyof Edges)[]> = {
+  all: ['top', 'right', 'bottom', 'left'],
+  horizontal: ['right', 'left'],
+  vertical: ['top', 'bottom'],
+  left: ['left'],
+  start: ['left'],
+  right: ['right'],
+  end: ['right'],
+  top: ['top'],
+  bottom: ['bottom'],
+}
+
+/** Set one edge selector of an inset record to a non-negative amount. */
+function setEdge(target: Edges, edge: LayoutEdge, value: number, property: string): boolean {
+  const amount = requireNonNegative(value, property)
+  let changed = false
+  for (const side of EDGE_SIDES[edge]) {
+    if (target[side] !== amount) {
+      target[side] = amount
+      changed = true
+    }
+  }
+  return changed
+}
 
 function applyEdgeInputs(target: Edges, inputs: EdgeInputs, name: string): boolean {
   let changed = false
@@ -307,9 +291,4 @@ export function applyStyle(style: NodeStyle, input: LayoutStyle): boolean {
   assign('display', input.display)
   assign('overflow', input.overflow)
   return changed
-}
-
-/** Gap along a physical axis; `column` separates columns, i.e. the row axis. */
-export function gapForAxis(style: NodeStyle, axis: PhysicalAxis): number {
-  return axis === 'row' ? style.columnGap : style.rowGap
 }

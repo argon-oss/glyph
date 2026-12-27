@@ -13,7 +13,7 @@
  *   padding and border.
  */
 import type {Edges} from './geometry.ts'
-import type {LayoutBox, Length, NodeStyle, PhysicalAxis} from './types.ts'
+import type {Length, NodeStyle, PhysicalAxis} from './types.ts'
 
 /** How a node's size along one axis is determined. */
 export type SizingMode = 'exact' | 'at-most' | 'undefined'
@@ -57,11 +57,6 @@ export function resolveLength(length: Length, reference: number | null): number 
     case 'percent':
       return reference === null ? null : (length.value / 100) * reference
   }
-}
-
-/** The other physical axis. */
-export function otherAxis(axis: PhysicalAxis): PhysicalAxis {
-  return axis === 'row' ? 'column' : 'row'
 }
 
 /** Width or height of a box along a physical axis. */

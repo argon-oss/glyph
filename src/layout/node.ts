@@ -59,7 +59,6 @@ function percentText(value: number, property: string): `${number}%` {
 }
 
 type Side = 'top' | 'right' | 'bottom' | 'left'
-type EdgeGroup = 'all' | 'horizontal' | 'vertical'
 
 const EDGE_SIDES: Record<LayoutEdgeType, readonly Side[]> = {
   all: ['top', 'right', 'bottom', 'left'],
