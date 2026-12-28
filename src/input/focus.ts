@@ -4,9 +4,11 @@
  * Invariants:
  * - `activeElement` is either null or a node attached to the root; disabling
  *   the manager freezes it and makes focus/blur/focus movement no-ops.
+ *   `focus` refuses a node that is not attached to the root without any
+ *   change: no blur, no events, and no history mutation.
  * - The focus history is a bounded (<= 32), duplicate-free list ordered oldest
  *   to newest; the active element is never in it. Re-focusing a node already
- *   in the history moves it to the newest position.
+ *   in the history removes it from the history, because it becomes active.
  * - A focus transfer fires `blur` on the previous element (relatedTarget = new)
  *   then `focus` on the new element (relatedTarget = previous). The active
  *   element is updated before the events fire, so handlers observe the new
@@ -83,14 +85,15 @@ export function createFocusManager(options: FocusManagerOptions): FocusManager {
   const focus = (node: DOMElement): void => {
     if (!enabled) return
     if (node === active) return
+    if (!isAttached(node, root())) return
     const previous = active
-    if (previous !== null) {
-      remember(previous)
-      active = node
-      dispatch(previous, new FocusEvent('blur', node, previous))
-    } else {
-      active = node
-    }
+    if (previous !== null) remember(previous)
+    // The new active element must never stay in the history, even when it
+    // was focused earlier and `blur` left it there.
+    const existing = stack.indexOf(node)
+    if (existing !== -1) stack.splice(existing, 1)
+    active = node
+    if (previous !== null) dispatch(previous, new FocusEvent('blur', node, previous))
     dispatch(node, new FocusEvent('focus', previous, node))
   }
 

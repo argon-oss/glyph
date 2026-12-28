@@ -52,6 +52,31 @@ test('focus: re-focusing the active element is a no-op', () => {
   assert.deepEqual(log, ['focus:1:null'])
 })
 
+test('focus: focusing a detached node is a no-op — no blur, no events, no history change', () => {
+  const a = tabbable(box(), 1)
+  const b = tabbable(box(), 2)
+  const detached = tabbable(box(), 99)
+  const tree = root(a, b)
+  const {manager, log} = setup(tree)
+  manager.focus(detached)
+  assert.equal(manager.activeElement(), null)
+  assert.deepEqual(log, [])
+
+  manager.focus(a)
+  manager.focus(b)
+  log.length = 0
+  // Every entry point that goes through focus inherits the attachment guard.
+  manager.focus(detached)
+  manager.handleAutoFocus(detached)
+  manager.handleClickFocus(detached)
+  assert.equal(manager.activeElement(), b)
+  assert.deepEqual(log, [])
+  // History is untouched: removing b still restores a.
+  removeChild(tree, b)
+  manager.handleNodeRemoved(b)
+  assert.equal(manager.activeElement(), a)
+})
+
 test('focus: blur clears active and fires blur with relatedTarget null', () => {
   const a = tabbable(box(), 1)
   const {manager, events} = setup(root(a))
@@ -88,7 +113,7 @@ test('focus: history keeps at most 32 entries, evicting the oldest', () => {
   assert.equal(nodes[6]?.parent, tree)
 })
 
-test('focus: re-focusing an element in the history moves it to the top', () => {
+test('focus: re-focusing an element in the history makes it active and leaves the previous element newest in the history', () => {
   const a = tabbable(box(), 1)
   const b = tabbable(box(), 2)
   const c = tabbable(box(), 3)
@@ -105,6 +130,28 @@ test('focus: re-focusing an element in the history moves it to the top', () => {
   removeChild(tree, c)
   manager.handleNodeRemoved(c)
   assert.equal(manager.activeElement(), b)
+})
+
+test('focus: the active element is never left in the history after blur and re-focus', () => {
+  const a = tabbable(box(), 1)
+  const b = tabbable(box(), 2)
+  const tree = root(a, b)
+  const {manager, log} = setup(tree)
+  manager.focus(a)
+  manager.focus(b)
+  manager.focus(a)
+  // History: [b] (a is active); blur does not push a.
+  manager.blur()
+  // History: [b]; focusing b makes it active and removes it from the history.
+  manager.focus(b)
+  assert.equal(manager.activeElement(), b)
+  log.length = 0
+  // With b gone from the history (and a never pushed by blur), removing b
+  // restores nothing instead of resurrecting a from a stale history entry.
+  removeChild(tree, b)
+  manager.handleNodeRemoved(b)
+  assert.equal(manager.activeElement(), null)
+  assert.deepEqual(log, ['blur:2:null'])
 })
 
 test('focus: focusNext/focusPrevious wrap over numeric tabIndex >= 0 in document order, root included', () => {
