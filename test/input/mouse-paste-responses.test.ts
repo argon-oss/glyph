@@ -92,6 +92,13 @@ test('paste: unterminated paste at flush emits collected text', () => {
   assert.deepEqual(parser.flush(), [{type: 'paste', text: 'first second'}])
 })
 
+test('paste: stray terminator outside paste is an unknown response, not a paste', () => {
+  assert.deepEqual(createInputParser().feed('\x1b[201~'), [
+    {type: 'response', response: {type: 'unknown', sequence: '\x1b[201~'}},
+  ])
+  assert.deepEqual(paste('\x1b[200~real\x1b[201~'), {type: 'paste', text: 'real'})
+})
+
 test('responses: DECRPM, DA1, DA2, kitty flags, cursor position', () => {
   assert.deepEqual(response('\x1b[?2027;1$y'), {type: 'decrpm', mode: 2027, status: 1})
   assert.deepEqual(response('\x1b[?62;22;4c'), {type: 'da1', params: [62, 22, 4]})

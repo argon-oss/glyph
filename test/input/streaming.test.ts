@@ -74,6 +74,73 @@ test('streaming: reset clears partial escape, paste and decoder state', () => {
   assert.deepEqual(parser.feed('a').map(e => e.type === 'key' ? e.text : null), ['a'])
 })
 
+const ST_MIXED = [
+  'a😀',
+  '\x1b]10;red\x07',
+  '\x1b]11;blue\x1b\\',
+  '\x1bP>|term\x1b\\',
+  '\x1b[A',
+  '\x1bOP',
+  '\x1b[200~p😀x\x1b[A\x1b[201~',
+  '\x1b😀',
+  'z',
+].join('')
+
+test('streaming: mixed OSC/DCS/CSI/SS3/paste/astral stream equals every split', () => {
+  const expected = decode([ST_MIXED])
+  for (let cut = 0; cut <= ST_MIXED.length; cut++) {
+    assert.deepEqual(decode([ST_MIXED.slice(0, cut), ST_MIXED.slice(cut)]), expected, `cut ${cut}`)
+  }
+})
+
+test('streaming: OSC ST split after ESC keeps the exact scanner state', () => {
+  const whole = decode(['\x1b]10;red\x1b\\X'])
+  assert.deepEqual(whole, [
+    {type: 'response', response: {type: 'osc', code: 10, data: 'red'}},
+    {type: 'key', text: 'X', name: null, modifiers: {ctrl: false, shift: false, meta: false, super: false}, eventType: 1, sequence: 'X'},
+  ])
+  assert.deepEqual(decode(['\x1b]10;red\x1b', '\\X']), whole)
+  assert.deepEqual(decode(['\x1b]10;red\x1b', '\x1b[A']), decode(['\x1b]10;red\x1b\x1b[A']))
+  const beforeCsi = decode(['\x1b]10;red\x1b', '\x1b[A'])
+  assert.equal(beforeCsi[beforeCsi.length - 1]?.type, 'key')
+  const last = beforeCsi[beforeCsi.length - 1]
+  assert.equal(last?.type === 'key' ? last.name : null, 'up')
+})
+
+test('streaming: DCS ST split after ESC keeps the exact scanner state', () => {
+  const whole = decode(['\x1bP>|ghostty\x1b\\X'])
+  assert.deepEqual(whole, [
+    {type: 'response', response: {type: 'xtversion', name: 'ghostty'}},
+    {type: 'key', text: 'X', name: null, modifiers: {ctrl: false, shift: false, meta: false, super: false}, eventType: 1, sequence: 'X'},
+  ])
+  assert.deepEqual(decode(['\x1bP>|ghostty\x1b', '\\X']), whole)
+})
+
+test('streaming: astral characters survive every string split and byte split', () => {
+  const input = 'a😀b\x1b😀é'
+  const expected = decode([input])
+  for (let cut = 0; cut <= input.length; cut++) {
+    assert.deepEqual(decode([input.slice(0, cut), input.slice(cut)]), expected, `cut ${cut}`)
+  }
+  const parser = createInputParser()
+  const events: InputEvent[] = []
+  for (const byte of new TextEncoder().encode(input)) events.push(...parser.feed(new Uint8Array([byte])))
+  events.push(...parser.flush())
+  assert.deepEqual(events, expected)
+})
+
+test('streaming: split surrogate pair rejoins and lone surrogate at flush yields nothing', () => {
+  const parser = createInputParser()
+  const events: InputEvent[] = []
+  events.push(...parser.feed('a\ud83d'))
+  events.push(...parser.feed('\ude00b'))
+  events.push(...parser.flush())
+  assert.deepEqual(events, decode(['a😀b']))
+  const lone = createInputParser()
+  assert.deepEqual(lone.feed('a\ud83d').map(e => e.type === 'key' ? e.text : null), ['a'])
+  assert.deepEqual(lone.flush(), [])
+})
+
 test('streaming: paste terminator split across chunks stays raw', () => {
   const events = decode(['\x1b[200~x\x1b[2', '01~y'])
   assert.deepEqual(events, [

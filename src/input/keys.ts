@@ -266,14 +266,19 @@ export function decodeSequence(sequence: string): DecodedKey {
     return unknown(sequence)
   }
 
-  if (sequence.length === 2 && sequence[0] === '\x1b') {
-    const ch = sequence[1]!
-    const code = sequence.charCodeAt(1)
-    if (code <= 0x1f || code === 0x7f) {
-      const control = decodeControl(code, ch)
-      return key(control.text, control.name, modifiers(false, true, control.modifiers.ctrl, false), sequence)
+  if (sequence.startsWith('\x1b')) {
+    const rest = [...sequence.slice(1)]
+    const ch = rest.length === 1 ? rest[0] : undefined
+    if (ch !== undefined) {
+      const code = ch.codePointAt(0)
+      if (code !== undefined) {
+        if (code <= 0x1f || code === 0x7f) {
+          const control = decodeControl(code, ch)
+          return key(control.text, control.name, modifiers(false, true, control.modifiers.ctrl, false), sequence)
+        }
+        return key(ch, null, modifiers(false, true, false, false), sequence)
+      }
     }
-    return key(ch, null, modifiers(false, true, false, false), sequence)
   }
 
   return unknown(sequence)

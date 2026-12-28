@@ -103,6 +103,14 @@ test('legacy: alt+char sets meta and ESC ESC yields escape then escape', () => {
   assert.deepEqual(parser.flush(), [])
 })
 
+test('legacy: alt plus astral character is one key with the exact sequence', () => {
+  assert.deepEqual(keyEvent('\x1b😀'), {
+    type: 'key', text: '😀', name: null,
+    modifiers: {ctrl: false, shift: false, meta: true, super: false},
+    eventType: 1, sequence: '\x1b😀',
+  })
+})
+
 test('legacy: unrecognized escape sequence surfaces as unknown response', () => {
   const events = createInputParser().feed('\x1b[999~')
   assert.deepEqual(events, [{type: 'response', response: {type: 'unknown', sequence: '\x1b[999~'}}])

@@ -3,8 +3,11 @@
  *
  * Invariant: a token is either a complete escape sequence (starting with ESC)
  * or a run of plain text. An incomplete sequence at the end of the buffer is
- * retained as `pending` and replayed with its scanner state on the next feed,
- * so no chunk boundary can split a sequence into misparsed text.
+ * retained as `pending` together with the exact scanner state it ended in
+ * and replayed on the next feed, so no chunk boundary can split a sequence
+ * into misparsed text. Iteration is by Unicode code point: a trailing lone
+ * high surrogate (half of a code point split across string chunks) is held
+ * in `pending` in the state it was reached in, never consumed.
  */
 
 export type Token = {readonly kind: 'text'; readonly value: string} | {readonly kind: 'sequence'; readonly value: string}
@@ -13,6 +16,8 @@ export type Scan = {
   readonly tokens: readonly Token[]
   /** Buffered bytes that begin an escape sequence but are not yet complete. */
   readonly pending: string
+  /** The exact scanner state at the end of the consumed input. */
+  readonly state: State
 }
 
 export type State =
@@ -49,13 +54,15 @@ function isCsiFinal(code: number): boolean {
 /**
  * Consume `input` from `state`, with `sequence` carrying any buffered prefix.
  * A control byte inside CSI parameters closes the malformed fragment as a
- * sequence and is re-scanned from plain state.
+ * sequence and is re-scanned from plain state. When resuming in plain state,
+ * `sequence` is a held lone high surrogate and seeds the text run, so it
+ * rejoins a following low surrogate into one code point.
  */
 export function scan(input: string, state: State, sequence = ''): Scan {
   const tokens: Token[] = []
-  let text = ''
+  let text = state.kind === 'plain' ? sequence : ''
   let current = state
-  let buffered = sequence
+  let buffered = state.kind === 'plain' ? '' : sequence
   let i = 0
 
   const flushText = (): void => {
@@ -66,8 +73,33 @@ export function scan(input: string, state: State, sequence = ''): Scan {
   }
 
   while (i < input.length) {
-    const ch = input[i]!
-    const code = input.charCodeAt(i)
+    // Read the code point with explicit bounds: a sliced chunk string must
+    // never have its last high surrogate paired with the parent string's
+    // next code unit, which lies outside this chunk.
+    const first = input.charCodeAt(i)
+    let code = first
+    let paired = false
+    if (first >= 0xd800 && first <= 0xdbff && i + 1 < input.length) {
+      const second = input.charCodeAt(i + 1)
+      if (second >= 0xdc00 && second <= 0xdfff) {
+        code = 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)
+        paired = true
+      }
+    }
+    const ch = String.fromCodePoint(code)
+
+    // A lone high surrogate as the last code unit is half of a code point
+    // whose other half may arrive in the next chunk. Hold it unconsumed in
+    // the state reached so far; consuming it would split the code point.
+    if (!paired && first >= 0xd800 && first <= 0xdbff && i + 1 >= input.length) {
+      if (current.kind === 'plain') {
+        flushText()
+        return {tokens, pending: ch, state: current}
+      }
+      buffered += ch
+      flushText()
+      return {tokens, pending: buffered, state: current}
+    }
 
     switch (current.kind) {
       case 'plain': {
@@ -78,11 +110,12 @@ export function scan(input: string, state: State, sequence = ''): Scan {
         } else {
           text += ch
         }
-        i++
+        i += ch.length
         break
       }
       case 'esc': {
         buffered += ch
+        i += ch.length
         if (ch === '[') {
           current = {kind: 'csi'}
         } else if (ch === 'O') {
@@ -96,13 +129,14 @@ export function scan(input: string, state: State, sequence = ''): Scan {
           buffered = ''
           current = {kind: 'plain'}
         }
-        i++
         break
       }
       case 'csi': {
         buffered += ch
-        i++
-        if (isCsiFinal(code)) {
+        i += ch.length
+        // Only a single BMP code unit can be a CSI final or a control byte;
+        // an astral character is parameter content, never a final.
+        if (ch.length === 1 && isCsiFinal(code)) {
           tokens.push({kind: 'sequence', value: buffered})
           buffered = ''
           current = {kind: 'plain'}
@@ -110,13 +144,13 @@ export function scan(input: string, state: State, sequence = ''): Scan {
           tokens.push({kind: 'sequence', value: buffered.slice(0, -1)})
           buffered = ''
           current = {kind: 'plain'}
-          i--
+          i -= ch.length
         }
         break
       }
       case 'ss3': {
         buffered += ch
-        i++
+        i += ch.length
         tokens.push({kind: 'sequence', value: buffered})
         buffered = ''
         current = {kind: 'plain'}
@@ -125,7 +159,7 @@ export function scan(input: string, state: State, sequence = ''): Scan {
       case 'osc':
       case 'dcs': {
         buffered += ch
-        i++
+        i += ch.length
         if (ch === BEL) {
           tokens.push({kind: 'sequence', value: buffered})
           buffered = ''
@@ -139,7 +173,7 @@ export function scan(input: string, state: State, sequence = ''): Scan {
       case 'dcs-st': {
         if (ch === '\\') {
           buffered += ch
-          i++
+          i += ch.length
           tokens.push({kind: 'sequence', value: buffered})
           buffered = ''
           current = {kind: 'plain'}
@@ -147,10 +181,10 @@ export function scan(input: string, state: State, sequence = ''): Scan {
           tokens.push({kind: 'sequence', value: buffered.slice(0, -1)})
           buffered = ESC
           current = {kind: 'esc'}
-          i++
+          i += ch.length
         } else {
           buffered += ch
-          i++
+          i += ch.length
           current = {kind: current.kind === 'osc-st' ? 'osc' : 'dcs'}
         }
         break
@@ -158,19 +192,13 @@ export function scan(input: string, state: State, sequence = ''): Scan {
     }
   }
 
-  flushText()
-  return {tokens, pending: buffered}
-}
-
-function stateFromPending(pending: string): State {
-  if (pending.length === 0) return {kind: 'plain'}
-  switch (pending[1]) {
-    case '[': return {kind: 'csi'}
-    case 'O': return {kind: 'ss3'}
-    case ']': return {kind: 'osc'}
-    case 'P': return {kind: 'dcs'}
-    default: return {kind: 'esc'}
+  // No input was consumed: a held plain-text surrogate stays held rather
+  // than being flushed as a lone character.
+  if (i === 0 && state.kind === 'plain' && sequence.length > 0) {
+    return {tokens, pending: sequence, state: current}
   }
+  flushText()
+  return {tokens, pending: buffered, state: current}
 }
 
 /** A stateful tokenizer that preserves its scanner state across chunks. */
@@ -184,16 +212,19 @@ export function createTokenizer(): Tokenizer {
     },
     feed(input: string): readonly Token[] {
       const result = scan(input, state, pending)
-      state = stateFromPending(result.pending)
+      state = result.state
       pending = result.pending
       return result.tokens
     },
     flush(): readonly Token[] {
       if (pending.length === 0) return []
-      const remainder = pending
+      const last = pending.charCodeAt(pending.length - 1)
+      // An incomplete code point at flush is dropped, like an incomplete
+      // UTF-8 tail; the buffered prefix before it still resolves.
+      const remainder = last >= 0xd800 && last <= 0xdbff ? pending.slice(0, -1) : pending
       pending = ''
       state = initialState()
-      return [{kind: 'sequence', value: remainder}]
+      return remainder.length > 0 ? [{kind: 'sequence', value: remainder}] : []
     },
     reset(): void {
       state = initialState()

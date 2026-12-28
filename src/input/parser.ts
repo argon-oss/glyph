@@ -5,7 +5,9 @@
  * complete sequences; `flush` resolves any pending partial sequence so no
  * input is silently discarded. An incomplete UTF-8 tail at flush is the one
  * exception: it is not a character, so it is dropped instead of surfacing as
- * U+FFFD. Bracketed paste is collected verbatim.
+ * U+FFFD, as is a lone high surrogate held from a split string chunk.
+ * Bracketed paste is collected verbatim; a paste terminator outside paste
+ * mode is an unknown response, never an empty paste.
  */
 
 import {decodeSequence, decodeText, type DecodedKey} from './keys.ts'
@@ -99,11 +101,13 @@ export class Parser implements InputParser {
   }
 
   private processToken(token: Token, events: InputEvent[]): void {
-    if (token.value === PASTE_END) {
-      events.push({type: 'paste', text: this.finishPaste()})
-      return
-    }
     if (this.mode.kind === 'paste') {
+      // A terminator tokenized in the same chunk that opened the paste
+      // closes it; scanPaste consumes terminators found in later chunks.
+      if (token.value === PASTE_END) {
+        events.push({type: 'paste', text: this.finishPaste()})
+        return
+      }
       this.pasteChunks.push(token.value)
       return
     }
