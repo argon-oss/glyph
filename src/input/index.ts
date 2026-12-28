@@ -36,3 +36,21 @@ export {
   type FocusManagerOptions,
 } from './focus.ts'
 export {hitTest, rectContains} from './hit-test.ts'
+export {
+  clearSelection,
+  createSelectionState,
+  extendSelection,
+  finishSelection,
+  getSelectedText,
+  hasSelection,
+  isCellSelected,
+  selectLineAt,
+  selectionBounds,
+  selectWordAt,
+  startSelection,
+  updateSelection,
+  type SelectionBounds,
+  type SelectionPoint,
+  type SelectionSpan,
+  type SelectionState,
+} from './selection.ts'
