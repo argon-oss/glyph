@@ -212,6 +212,20 @@ test('kitty: functional key codes, extra names and unsupported codes', () => {
   }
 })
 
+test('kitty: surrogate and out-of-range code points are unknown, never thrown', () => {
+  for (const sequence of [
+    '\x1b[97;1;55296u',
+    '\x1b[1114112u',
+    '\x1b[55296u',
+    '\x1b[97;1;1114112u',
+    '\x1b[27;5;55296~',
+  ]) {
+    assert.deepEqual(createInputParser().feed(sequence), [
+      {type: 'response', response: {type: 'unknown', sequence}},
+    ], sequence)
+  }
+})
+
 test('xterm: modifyOtherKeys decodes modifiers and key code', () => {
   const shiftEnter = keyEvent('\x1b[27;2;13~')
   assert.equal(shiftEnter.name, 'return')

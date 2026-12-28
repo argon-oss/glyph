@@ -40,7 +40,6 @@ export type Tokenizer = {
 
 const ESC = '\x1b'
 const BEL = '\x07'
-const ST = '\x1b\\'
 
 export function initialState(): State {
   return {kind: 'plain'}
@@ -232,5 +231,3 @@ export function createTokenizer(): Tokenizer {
     },
   }
 }
-
-export {ESC, BEL, ST}

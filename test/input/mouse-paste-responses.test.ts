@@ -129,6 +129,11 @@ test('responses: OSC with BEL and ST terminators, XTVERSION, focus in/out', () =
   assert.deepEqual(response('\x1b[O'), {type: 'focus', focused: false})
 })
 
+test('responses: OSC code beyond the safe integer range is unknown', () => {
+  const sequence = '\x1b]' + '9'.repeat(400) + ';x\x07'
+  assert.deepEqual(response(sequence), {type: 'unknown', sequence})
+})
+
 test('responses: CSI O is focus out, not SS3', () => {
   const event = single('\x1b[O')
   assert.equal(event.type, 'response')

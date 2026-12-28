@@ -7,6 +7,7 @@
  * surface an unknown response rather than dropping input.
  */
 
+import {numericParams} from './params.ts'
 import type {KeyEvent, KeyModifiers, KeyName} from './types.ts'
 
 export type DecodedKey = KeyEvent | {readonly type: 'unknown'; readonly sequence: string}
@@ -85,17 +86,9 @@ const tildeNames: Record<string, KeyName> = {
   '23': 'f11', '24': 'f12',
 }
 
-/** Parse a semicolon-separated list of non-negative integers, or null if invalid. */
-function numericParams(raw: string): number[] | null {
-  if (raw.length === 0) return null
-  const result: number[] = []
-  for (const part of raw.split(';')) {
-    if (!/^\d+$/.test(part)) return null
-    const value = Number(part)
-    if (!Number.isSafeInteger(value)) return null
-    result.push(value)
-  }
-  return result
+/** True for a Unicode scalar value: a safe integer indexing no surrogate. */
+function isScalarValue(code: number): boolean {
+  return Number.isSafeInteger(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
 }
 
 /** Parse a colon-separated list of Unicode codepoints (kitty text-as-codepoints). */
@@ -106,7 +99,7 @@ function codepointsFromText(textParam: string): string | null {
   for (const part of parts) {
     if (!/^\d+$/.test(part)) return null
     const code = Number(part)
-    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return null
+    if (!isScalarValue(code)) return null
     result += String.fromCodePoint(code)
   }
   return result
@@ -114,6 +107,7 @@ function codepointsFromText(textParam: string): string | null {
 
 /** Map a kitty functional/Unicode keycode to its key event. */
 function decodeKittyCodepoint(sequence: string, code: number, mods: KeyModifiers, eventType: 1 | 2 | 3): DecodedKey {
+  if (!isScalarValue(code)) return unknown(sequence)
   switch (code) {
     case 9: return key(null, 'tab', mods, sequence, eventType)
     case 13: return key(null, 'return', mods, sequence, eventType)
@@ -166,7 +160,7 @@ function decodeKitty(sequence: string, params: string): DecodedKey {
   const codes = numericParams(codePart)
   if (codes === null || codes.length !== 1) return unknown(sequence)
   const code = codes[0]
-  if (code === undefined || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+  if (code === undefined || !isScalarValue(code)) {
     return unknown(sequence)
   }
   for (const alternate of keyParts.slice(1)) {
@@ -220,7 +214,7 @@ function decodeModifyOtherKeys(sequence: string, params: string): DecodedKey {
     case 127: return key(null, 'backspace', mods, sequence)
     default: break
   }
-  if (code < 32 || code >= 57344) return unknown(sequence)
+  if (code < 32 || code >= 57344 || !isScalarValue(code)) return unknown(sequence)
   return key(String.fromCodePoint(code), null, mods, sequence)
 }
 

@@ -6,21 +6,10 @@
  * is surfaced as `{type: 'unknown', sequence}`.
  */
 
+import {numericParams} from './params.ts'
 import type {KeyModifiers, MouseEvent, TerminalResponse} from './types.ts'
 
 export type MouseOrResponse = MouseEvent | {readonly type: 'response'; readonly response: TerminalResponse}
-
-function numericParams(raw: string): number[] | null {
-  if (raw.length === 0) return []
-  const result: number[] = []
-  for (const part of raw.split(';')) {
-    if (!/^\d+$/.test(part)) return null
-    const value = Number(part)
-    if (!Number.isSafeInteger(value)) return null
-    result.push(value)
-  }
-  return result
-}
 
 function mouseModifiers(bits: number): KeyModifiers {
   return {
@@ -123,7 +112,9 @@ function decodeOscResponse(sequence: string): TerminalResponse | null {
   if (semicolon < 0) return null
   const code = content.slice(0, semicolon)
   if (!/^\d+$/.test(code)) return null
-  return {type: 'osc', code: Number(code), data: content.slice(semicolon + 1)}
+  const value = Number(code)
+  if (!Number.isSafeInteger(value)) return null
+  return {type: 'osc', code: value, data: content.slice(semicolon + 1)}
 }
 
 function decodeDcsResponse(sequence: string): TerminalResponse | null {
