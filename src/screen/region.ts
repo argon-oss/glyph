@@ -59,7 +59,10 @@ function blankOf(cell: Cell): Cell {
  * - Clusters are copied whole. A wide head whose tail lies outside the
  *   clamped source rectangle, or would not fit inside the destination
  *   screen, is copied as a blank with the head's style; an orphaned tail in
- *   the source becomes a blank with the tail's style.
+ *   the source becomes a blank with the tail's style. When the head is
+ *   clipped by the destination's left edge, the blank lands on the column
+ *   where its tail would have mapped; when both halves are outside,
+ *   nothing is written.
  * - Writing over either half of a destination wide pair repairs the other
  *   half through `setCell`.
  */
@@ -95,9 +98,19 @@ export function blitRegion(
       const x = destX + column
       if (cell.width === 2) {
         const tail = line[column + 1]
-        if (tail !== undefined && tail.width === 0 && x + 1 < screen.width) {
-          // setCell writes the tail together with the head.
-          writeBlitCell(screen, x, targetY, cell)
+        if (tail !== undefined && tail.width === 0) {
+          if (x >= 0 && x + 1 < screen.width) {
+            // setCell writes the tail together with the head.
+            writeBlitCell(screen, x, targetY, cell)
+          } else if (x < 0) {
+            // The head is clipped by the left edge: its tail's column is
+            // the one visible half, so it becomes the blank (bounds-checked).
+            writeBlitCell(screen, x + 1, targetY, blankOf(cell))
+          } else {
+            // The tail would cross the right edge: the head's own column
+            // becomes the blank.
+            writeBlitCell(screen, x, targetY, blankOf(cell))
+          }
           column++
           continue
         }
@@ -121,15 +134,22 @@ function writeBlitCell(screen: Screen, x: number, y: number, cell: Cell): void {
  * - Positive `count` scrolls content up: the row at `y + count` moves to
  *   `y`; negative `count` scrolls content down: the row at `y - count` moves
  *   to `y`. A magnitude of at least the region height empties the region.
- *   `count` must be an integer (rows are whole); a fractional or non-finite
- *   count throws RangeError. `top` and `bottom` are not required to be
- *   integers and keep their clamping behaviour.
+ *   `top`, `bottom` and `count` must all be integers (rows are whole): a
+ *   fractional or non-finite value in any of them throws RangeError before
+ *   anything is mutated. Integer bounds are then clamped to the screen.
  * - Vacated rows become empty. Whole rows move, so wide pairs stay intact.
  */
-export function shiftRows(screen: Screen, top: number, bottom: number, count: number): void {
-  if (!Number.isInteger(count)) {
-    throw new RangeError('shiftRows: count must be an integer')
+/** Throw RangeError unless `value` is an integer row bound or count. */
+function requireShiftInteger(name: string, value: number): void {
+  if (!Number.isInteger(value)) {
+    throw new RangeError(`shiftRows: ${name} must be an integer`)
   }
+}
+
+export function shiftRows(screen: Screen, top: number, bottom: number, count: number): void {
+  requireShiftInteger('top', top)
+  requireShiftInteger('bottom', bottom)
+  requireShiftInteger('count', count)
   const start = Math.max(0, top)
   const end = Math.min(screen.height, bottom)
   const rows = end - start

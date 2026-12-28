@@ -133,6 +133,28 @@ test('blitRegion wide cluster that does not fit at the destination blanks its he
   assert.equal(getCell(dst, 4, 0)?.width, 0)
 })
 
+test('blitRegion with a wide head clipped by the left destination edge blanks the tail column', () => {
+  const dst = createScreen(4, 1)
+  setText(dst, 0, 0, 'WXYZ', defaultStyle())
+  const src = createScreen(3, 1)
+  const bold = styleWith({bold: true})
+  setText(src, 0, 0, '中b', bold)
+  // Head at -1, tail maps to column 0: that column becomes a blank with
+  // the head's style instead of keeping the stale 'W'.
+  blitRegion(dst, src, {x: 0, y: 0, width: 3, height: 1}, -1, 0)
+  assert.equal(rowTexts(dst, 0).join(''), ' bYZ')
+  assert.deepEqual(getCell(dst, 0, 0), {...empty, style: bold})
+})
+
+test('blitRegion with both wide halves outside the left edge writes nothing for the pair', () => {
+  const dst = createScreen(4, 1)
+  setText(dst, 0, 0, 'WXYZ', defaultStyle())
+  const src = createScreen(2, 1)
+  setText(src, 0, 0, '中', defaultStyle())
+  blitRegion(dst, src, {x: 0, y: 0, width: 2, height: 1}, -2, 0)
+  assert.equal(rowTexts(dst, 0).join(''), 'WXYZ')
+})
+
 test('blitRegion from a screen onto itself behaves like a copy', () => {
   const screen = createScreen(5, 1)
   setText(screen, 0, 0, 'abcde', defaultStyle())
@@ -185,6 +207,33 @@ test('shiftRows rejects a fractional or NaN count and leaves rows untouched', ()
     assert.throws(() => shiftRows(screen, 0, 3, count), RangeError, String(count))
   }
   assert.deepEqual([0, 1, 2].map((y) => rowTexts(screen, y).join('')), ['r0', 'r1', 'r2'])
+})
+
+test('shiftRows rejects fractional or NaN top and bottom and leaves rows untouched', () => {
+  const screen = createScreen(2, 3)
+  setText(screen, 0, 0, 'aa', defaultStyle())
+  setText(screen, 0, 1, 'bb', defaultStyle())
+  setText(screen, 0, 2, 'cc', defaultStyle())
+  for (const [top, bottom] of [
+    [0.5, 2.5],
+    [Number.NaN, 3],
+    [0, Number.NaN],
+    [0, 2.5],
+    [Number.POSITIVE_INFINITY, 3],
+  ] as const) {
+    assert.throws(() => shiftRows(screen, top, bottom, 1), RangeError, `${top},${bottom}`)
+  }
+  assert.deepEqual([0, 1, 2].map((y) => rowTexts(screen, y).join('')), ['aa', 'bb', 'cc'])
+})
+
+test('a rejected shiftRows leaves a wide pair in the rows intact', () => {
+  const screen = createScreen(3, 2)
+  setText(screen, 0, 0, '中a', defaultStyle())
+  setText(screen, 0, 1, 'bb', defaultStyle())
+  assert.throws(() => shiftRows(screen, 0.5, 2, 1), RangeError)
+  assert.deepEqual(rowTexts(screen, 0), ['中', ' ', 'a'])
+  assert.deepEqual([0, 1, 2].map((x) => getCell(screen, x, 0)?.width), [2, 0, 1])
+  assert.equal(rowTexts(screen, 1).join(''), 'bb ')
 })
 
 test('shiftRows moves wide pairs intact', () => {
