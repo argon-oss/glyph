@@ -7,8 +7,9 @@
  */
 
 import {decodeSequence, decodeText, type DecodedKey} from './keys.ts'
+import {decodeMouse, decodeResponse, type MouseOrResponse} from './responses.ts'
 import {createTokenizer, type Token} from './scanner.ts'
-import type {InputEvent, InputParser, TerminalResponse} from './types.ts'
+import type {InputEvent, InputParser} from './types.ts'
 
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
@@ -20,6 +21,7 @@ export class Parser implements InputParser {
   private readonly decoder = new TextDecoder('utf-8')
   private mode: Mode = {kind: 'normal'}
   private pasteChunks: string[] = []
+  private pastePending = ''
 
   feed(input: string | Uint8Array): InputEvent[] {
     const text = typeof input === 'string' ? input : this.decoder.decode(input, {stream: true})
@@ -30,10 +32,12 @@ export class Parser implements InputParser {
     const events: InputEvent[] = []
     const decoded = this.decoder.decode()
     if (decoded.length > 0) events.push(...this.consume(decoded))
-    for (const token of this.tokenizer.flush()) this.processToken(token, events)
     if (this.mode.kind === 'paste') {
+      if (this.pastePending.length > 0) this.pasteChunks.push(this.pastePending)
+      this.pastePending = ''
       events.push({type: 'paste', text: this.finishPaste()})
     }
+    for (const token of this.tokenizer.flush()) this.processToken(token, events)
     return events
   }
 
@@ -42,13 +46,37 @@ export class Parser implements InputParser {
     this.decoder.decode()
     this.mode = {kind: 'normal'}
     this.pasteChunks = []
+    this.pastePending = ''
   }
 
   private consume(text: string): InputEvent[] {
     const events: InputEvent[] = []
-    const tokens = this.tokenizer.feed(text)
+    const tokens = this.mode.kind === 'paste'
+      ? this.scanPaste(text, events)
+      : this.tokenizer.feed(text)
     for (const token of tokens) this.processToken(token, events)
     return events
+  }
+
+  /**
+   * Locate PASTE_END in the raw stream while paste is open. A nested
+   * PASTE_START stays part of the paste text; bytes after PASTE_END are
+   * handed back to the normal tokenizer. A partial PASTE_END at the end of
+   * the chunk is buffered in `pending` so a split terminator is not lost.
+   */
+  private scanPaste(text: string, events: InputEvent[]): readonly Token[] {
+    const combined = this.pastePending + text
+    const end = combined.indexOf(PASTE_END)
+    if (end < 0) {
+      const keep = longestSuffixPrefix(combined, PASTE_END)
+      this.pasteChunks.push(combined.slice(0, combined.length - keep))
+      this.pastePending = keep
+      return []
+    }
+    this.pasteChunks.push(combined.slice(0, end))
+    this.pastePending = ''
+    events.push({type: 'paste', text: this.finishPaste()})
+    return this.tokenizer.feed(combined.slice(end + PASTE_END.length))
   }
 
   private finishPaste(): string {
@@ -59,17 +87,17 @@ export class Parser implements InputParser {
   }
 
   private processToken(token: Token, events: InputEvent[]): void {
-    if (token.value === PASTE_START) {
-      this.mode = {kind: 'paste'}
-      this.pasteChunks = []
-      return
-    }
     if (token.value === PASTE_END) {
       events.push({type: 'paste', text: this.finishPaste()})
       return
     }
     if (this.mode.kind === 'paste') {
       this.pasteChunks.push(token.value)
+      return
+    }
+    if (token.value === PASTE_START) {
+      this.mode = {kind: 'paste'}
+      this.pasteChunks = []
       return
     }
     if (token.kind === 'text') {
@@ -84,9 +112,22 @@ export class Parser implements InputParser {
     }
   }
 
-  private decodeToken(sequence: string): DecodedKey | {readonly type: 'response'; readonly response: TerminalResponse} {
+  private decodeToken(sequence: string): DecodedKey | MouseOrResponse {
+    const response = decodeResponse(sequence)
+    if (response !== null) return {type: 'response', response}
+    const mouse = decodeMouse(sequence)
+    if (mouse !== null) return mouse
     return decodeSequence(sequence)
   }
+}
+
+/** Longest suffix of `text` that is a prefix of `marker`, for split terminators. */
+function longestSuffixPrefix(text: string, marker: string): number {
+  const limit = Math.min(text.length, marker.length - 1)
+  for (let length = limit; length > 0; length--) {
+    if (text.endsWith(marker.slice(0, length))) return length
+  }
+  return 0
 }
 
 export function createInputParser(): InputParser {
