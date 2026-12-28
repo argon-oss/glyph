@@ -95,8 +95,13 @@ export type FrameDiagnostics = {
   readonly cellsChanged: number
 }
 
+/**
+ * Input to `frameDiagnostics`: timings plus the patches actually emitted.
+ * The clear reason is derived from the `clear` patch in that list (as
+ * composed by `planFrame`), never supplied separately, so diagnostics
+ * cannot diverge from the bytes that were serialized.
+ */
 export type FrameDiagnosticsInput = {
   readonly timings: PhaseTimings
-  readonly clearReason: ClearReason | null
   readonly patches: readonly Patch[]
 }

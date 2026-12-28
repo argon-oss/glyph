@@ -1,16 +1,22 @@
 /**
  * Reads a golden input file (`<name>.input.json`), draws its runs into a
- * Screen, diffs it against the previous frame and serializes the result.
- * Expected bytes live beside the input in `<name>.expected`; tests compare
- * literally.
+ * Screen, plans the frame with `planFrame` (the real composer: clear
+ * decision, diff, cursor, viewport clipping) and serializes it. Expected
+ * bytes live beside the input in `<name>.expected`; tests compare
+ * literally and never rewrite them.
+ *
+ * The fixture `clear` field is an expectation, not an input: each render
+ * asserts it equals the `planFrame` decision for the fixture's prev/next
+ * frames, so a fixture whose label disagrees with `shouldClearScreen`
+ * fails instead of silently driving the bytes.
  */
 
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {defaultStyle, type Color, type TextStyle, type UnderlineStyle} from '../../src/termio/index.ts'
 import type {Size} from '../../src/layout/index.ts'
-import {createScreen, diff, setText, type Screen} from '../../src/screen/index.ts'
-import {serializeFrame, type ClearReason, type Cursor, type Frame} from '../../src/frame/index.ts'
+import {createScreen, setText, type Screen} from '../../src/screen/index.ts'
+import {planFrame, serializeFrame, type ClearReason, type Cursor, type Frame} from '../../src/frame/index.ts'
 
 type RunInput = {
   readonly x: number
@@ -179,19 +185,34 @@ function draw(viewport: Size, runs: readonly RunInput[]): Screen {
   return screen
 }
 
-/** First frame: the runs drawn on an empty previous screen. */
+function expectClear(input: FrameInput, plan: ReturnType<typeof planFrame>): void {
+  if (plan.frame.clear !== input.clear) {
+    throw new Error(
+      `golden input: clear label ${JSON.stringify(input.clear)} disagrees with planFrame decision ${JSON.stringify(plan.frame.clear)}`,
+    )
+  }
+}
+
+/** First frame: the runs are planned against no previous frame. */
 export function renderFirstFrame(input: FrameInput): string {
   const screen = draw(input.viewport, input.runs)
-  const frame: Frame = {screen, viewport: input.viewport, cursor: input.cursor, clear: input.clear}
-  return serializeFrame(frame, diff(undefined, screen))
+  const plan = planFrame(undefined, {screen, viewport: input.viewport, cursor: input.cursor})
+  expectClear(input, plan)
+  return serializeFrame(plan.frame, plan.patches)
 }
 
 /** Second frame: the fixture's previous runs replaced by its runs. */
 export function renderSecondFrame(input: FrameInput, previousRuns: readonly RunInput[]): string {
   const prevScreen = draw(input.viewport, previousRuns)
   const nextScreen = draw(input.viewport, input.runs)
-  const frame: Frame = {screen: nextScreen, viewport: input.viewport, cursor: input.cursor, clear: input.clear}
-  return serializeFrame(frame, diff(prevScreen, nextScreen))
+  // The fixture records no previous cursor; the previous frame's cursor is
+  // given the next cursor's value. Only viewport and screen size feed the
+  // clear decision, and the serialized final cursor is `next.cursor`
+  // either way (cursor patch when it differs, frame fallback when not).
+  const prev: Frame = {screen: prevScreen, viewport: input.viewport, cursor: input.cursor, clear: null}
+  const plan = planFrame(prev, {screen: nextScreen, viewport: input.viewport, cursor: input.cursor})
+  expectClear(input, plan)
+  return serializeFrame(plan.frame, plan.patches)
 }
 
 /** Expected bytes of a golden fixture, verbatim. */

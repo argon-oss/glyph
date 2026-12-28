@@ -20,16 +20,19 @@ const text = (value: string): Patch => ({
 })
 
 test('timings are passed through unchanged', () => {
-  const diagnostics = frameDiagnostics({timings, clearReason: null, patches: []})
+  const diagnostics = frameDiagnostics({timings, patches: []})
   assert.equal(diagnostics.timings, timings)
   assert.deepEqual(diagnostics.timings, {layout: 1.5, render: 2, diff: 0.25, serialize: 0, write: 3.75})
 })
 
-test('fullRepaint is true exactly when a clear reason is present', () => {
-  for (const clearReason of [null, 'resize', 'offscreen', 'clear', 'first-frame'] as const) {
-    const diagnostics = frameDiagnostics({timings, clearReason, patches: []})
-    assert.equal(diagnostics.clearReason, clearReason)
-    assert.equal(diagnostics.fullRepaint, clearReason !== null)
+test('clearReason and fullRepaint are derived from the clear patch', () => {
+  const none = frameDiagnostics({timings, patches: [text('ab')]})
+  assert.equal(none.clearReason, null)
+  assert.equal(none.fullRepaint, false)
+  for (const reason of ['resize', 'offscreen', 'clear', 'first-frame'] as const) {
+    const diagnostics = frameDiagnostics({timings, patches: [{type: 'clear', reason}, text('ab')]})
+    assert.equal(diagnostics.clearReason, reason)
+    assert.equal(diagnostics.fullRepaint, true)
   }
 })
 
@@ -39,7 +42,7 @@ test('patches counts every patch kind', () => {
     text('ab'),
     {type: 'cursor', x: 1, y: 0, visible: true},
   ]
-  assert.equal(frameDiagnostics({timings, clearReason: 'resize', patches}).patches, 3)
+  assert.equal(frameDiagnostics({timings, patches}).patches, 3)
 })
 
 test('cellsChanged is the sum of the display width of text patches', () => {
@@ -51,5 +54,5 @@ test('cellsChanged is the sum of the display width of text patches', () => {
     {type: 'text', x: 0, y: 1, text: '  ', style: defaultStyle(), hyperlink: undefined},
   ]
   // 'ab' = 2, '中' = 2, 'e◌́x' = 2, '  ' = 2; the cursor covers no cell.
-  assert.equal(frameDiagnostics({timings, clearReason: null, patches}).cellsChanged, 8)
+  assert.equal(frameDiagnostics({timings, patches}).cellsChanged, 8)
 })
