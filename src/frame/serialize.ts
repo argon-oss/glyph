@@ -16,7 +16,9 @@
  *   final cursor is the last `cursor` patch in `patches`, or `frame.cursor`
  *   when there is none.
  * - `frame.clear` is metadata for diagnostics; erase bytes are emitted only
- *   for a `clear` patch in the list. No trailing newline.
+ *   for a `clear` patch in the list. `planFrame` composes that patch list
+ *   (clear decision, diff, cursor), so a planned frame's erase bytes and its
+ *   `frame.clear` never diverge. No trailing newline.
  * - A frame's output starts and ends with default style and no hyperlink,
  *   so consecutive frames are independent and the bytes are deterministic
  *   for a given `(frame, patches)`.

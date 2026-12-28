@@ -17,5 +17,6 @@ export {
   type PhaseTimings,
 } from './model.ts'
 export {serializeFrame} from './serialize.ts'
+export {planFrame, type FramePlan} from './plan.ts'
 export {frameDiagnostics} from './diagnostics.ts'
 export type {Patch} from '../screen/index.ts'
