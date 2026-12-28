@@ -7,10 +7,14 @@
  * - Propagation order is capture root -> target, then bubble target -> root.
  *   `stopPropagation` ends delivery at the next node boundary,
  *   `stopImmediatePropagation` ends delivery at once, `preventDefault` is
- *   reflected in the result. Handler exceptions propagate to the caller.
+ *   reflected in the result. Handler exceptions propagate to the caller, and
+ *   `currentTarget`/`eventPhase` are reset to the target and `'none'` in a
+ *   `finally` block, even when a handler throws.
  * - Keyboard and paste events target the focused element, or the root when
  *   nothing is focused. Tab / Shift+Tab (no ctrl, no meta) move focus only
- *   after the keydown finishes without `preventDefault`.
+ *   on a press (`eventType === 1`), after the keydown finishes without
+ *   `preventDefault`; repeat and release events are dispatched to handlers
+ *   but never move focus.
  * - A left-button click is a left press and a left release that hit-test to
  *   the same element. On click, the nearest ancestor with a numeric `tabIndex`
  *   is focused first, then a `ClickEvent` bubbles from the hit element with
@@ -120,18 +124,21 @@ function propagate<E extends DispatchEvent<string>>(
 
   let handled = false
   let previousNode: DOMElement | null = null
-  for (const entry of ordered) {
-    if (event.isImmediatePropagationStopped()) break
-    if (event.isPropagationStopped() && entry.node !== previousNode) break
-    event.currentTarget = entry.node
-    event.eventPhase = entry.phase
-    prepare?.(entry.node)
-    handled = true
-    entry.handler(event)
-    previousNode = entry.node
+  try {
+    for (const entry of ordered) {
+      if (event.isImmediatePropagationStopped()) break
+      if (event.isPropagationStopped() && entry.node !== previousNode) break
+      event.currentTarget = entry.node
+      event.eventPhase = entry.phase
+      prepare?.(entry.node)
+      handled = true
+      entry.handler(event)
+      previousNode = entry.node
+    }
+  } finally {
+    event.currentTarget = event.target
+    event.eventPhase = 'none'
   }
-  event.currentTarget = event.target
-  event.eventPhase = 'none'
   return handled
 }
 
@@ -191,7 +198,8 @@ export function createDispatcher(root: DOMElement, options?: DispatcherOptions):
     const key = keyOf(event)
     const keyboard = new KeyboardEvent(key, event.modifiers, event.eventType, target)
     const handled = propagate(target, keyboard, h => h.onKeyDownCapture, h => h.onKeyDown, lookup)
-    if (isTab(keyboard) && !keyboard.defaultPrevented) {
+    // Only a press moves focus: a kitty release or repeat must not cycle it.
+    if (event.eventType === 1 && isTab(keyboard) && !keyboard.defaultPrevented) {
       if (keyboard.shift) focus.focusPrevious()
       else focus.focusNext()
     }

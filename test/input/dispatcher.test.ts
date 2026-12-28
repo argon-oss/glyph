@@ -242,6 +242,47 @@ test('dispatcher: Tab and Shift+Tab move focus only when the keydown was not pre
   assert.equal(prevented.focus.activeElement(), null)
 })
 
+test('dispatcher: Tab moves focus only on a press, never on repeat or release', () => {
+  const a = tabbable(box(), 0)
+  const b = tabbable(box(), 1)
+  const app = root(a, b)
+  const dispatcher = createDispatcher(app)
+  dispatcher.handle(key(null, 'tab'))
+  assert.equal(dispatcher.focus.activeElement(), a)
+  // A kitty release and a repeat are still dispatched, but neither cycles focus.
+  dispatcher.handle({...key(null, 'tab'), eventType: 3})
+  assert.equal(dispatcher.focus.activeElement(), a)
+  dispatcher.handle({...key(null, 'tab'), eventType: 2})
+  assert.equal(dispatcher.focus.activeElement(), a)
+  dispatcher.handle(key(null, 'tab'))
+  assert.equal(dispatcher.focus.activeElement(), b)
+  dispatcher.handle({...key(null, 'tab', {shift: true}), eventType: 3})
+  assert.equal(dispatcher.focus.activeElement(), b)
+})
+
+test('dispatcher: a throwing handler leaves the event reset to its target with phase none', () => {
+  const leaf = tabbable(box(), 0)
+  const app = root(leaf)
+  const seen: KeyboardEvent[] = []
+  const dispatcher = createDispatcher(app, {
+    handlers: (element) => element === app
+      ? {
+          onKeyDown: (event) => {
+            seen.push(event)
+            throw new Error('handler failed')
+          },
+        }
+      : undefined,
+  })
+  dispatcher.focus.focus(leaf)
+  assert.throws(() => dispatcher.handle(key('a', null)), /handler failed/)
+  const event = seen[0]
+  assert.ok(event !== undefined)
+  assert.equal(event.currentTarget, leaf)
+  assert.equal(event.currentTarget, event.target)
+  assert.equal(event.eventPhase, 'none')
+})
+
 test('dispatcher: non-Tab keys such as Escape dispatch without moving focus', () => {
   const a = tabbable(box(), 0)
   const b = tabbable(box(), 1)
