@@ -56,14 +56,16 @@ type RendererState = {
   /** Update priority stored by React through `setCurrentUpdatePriority`. */
   priority: number
   readonly microtasks: ReturnType<typeof createMicrotaskQueue>
-  /**
-   * The first error a user callback (or an uncaught error with no callback)
-   * produced inside React's commit bookkeeping. It is rethrown by the
-   * renderer call that triggered it, after React has finished unwinding, so
-   * a throwing callback can never leave the reconciler wedged.
-   */
-  deferredError: DeferredError | null
-  /** True while the renderer itself is driving React work to quiescence. */
+  /** Number of nested driving calls on the stack; zero means no synchronous call owns current work. */
+  drivingDepth: number
+  /** Errors recorded during the current outermost driving call, in occurrence order. */
+  errors: unknown[]
+  /** Component errors reported with no driving call active, surfaced on the next macrotask ahead of callback errors. */
+  asyncUncaughtErrors: unknown[]
+  /** Callback errors reported with no driving call active, surfaced after the component errors above. */
+  asyncCallbackErrors: unknown[]
+  asyncErrorScheduled: boolean
+  /** True only while the outermost driving call is settling (see `drive`). */
   settling: boolean
   /** Intended value of each text node blanked by a hidden carrier, keyed weakly so removed nodes are collected. */
   readonly hiddenText: WeakMap<TextNode, string>
@@ -116,15 +118,44 @@ function syncHiddenText(state: RendererState, root: DOMNode): void {
   }
 }
 
-type DeferredError = {readonly error: unknown}
-
 type ErrorInfo = {componentStack?: string | null}
 
 /** Upper bound on settle passes; past it the tree is scheduling work forever. */
 const MAX_FLUSH_ITERATIONS = 100
 
-function deferError(state: RendererState, error: unknown): void {
-  if (state.deferredError === null) state.deferredError = {error}
+const MULTIPLE_ERRORS_MESSAGE = 'glyph: multiple errors occurred during one render call'
+
+/** Throw a recorded error list as-is when single, aggregated when several. */
+function throwRecordedErrors(errors: readonly unknown[]): void {
+  if (errors.length === 0) return
+  if (errors.length === 1) throw errors[0]
+  throw new AggregateError(errors, MULTIPLE_ERRORS_MESSAGE)
+}
+
+/**
+ * Capture an error raised inside React's bookkeeping (a user callback, or an
+ * uncaught error with no callback) without throwing through React. During a
+ * driving call the error joins that call's list in occurrence order; with no
+ * driving call active it is surfaced on the next macrotask as an uncaught
+ * exception — component errors first, so a commit-callback error from the
+ * same async commit can never shadow the component error that caused it.
+ */
+function recordError(state: RendererState, error: unknown, origin: 'uncaught' | 'callback'): void {
+  if (state.drivingDepth > 0) {
+    state.errors.push(error)
+    return
+  }
+  if (origin === 'uncaught') state.asyncUncaughtErrors.push(error)
+  else state.asyncCallbackErrors.push(error)
+  if (state.asyncErrorScheduled) return
+  state.asyncErrorScheduled = true
+  setTimeout(() => {
+    state.asyncErrorScheduled = false
+    const errors = [...state.asyncUncaughtErrors, ...state.asyncCallbackErrors]
+    state.asyncUncaughtErrors = []
+    state.asyncCallbackErrors = []
+    throwRecordedErrors(errors)
+  }, 0)
 }
 
 function consoleFor(methodName: string): (...args: unknown[]) => void {
@@ -246,11 +277,11 @@ function createHostConfig(
       // the reconciler does not unwind its flush bookkeeping when this hook
       // throws, which wedges every later commit. Capture the error and let
       // the renderer call that drove the commit rethrow it once React is
-      // clean (see `throwDeferredError`).
+      // clean (see `drive`).
       try {
         callbacks.onCommit()
       } catch (error) {
-        deferError(state, error)
+        recordError(state, error, 'callback')
       }
     },
     preparePortalMount: () => undefined,
@@ -433,7 +464,11 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
   const state: RendererState = {
     priority: NoEventPriority,
     microtasks: createMicrotaskQueue(),
-    deferredError: null,
+    drivingDepth: 0,
+    errors: [],
+    asyncUncaughtErrors: [],
+    asyncCallbackErrors: [],
+    asyncErrorScheduled: false,
     settling: false,
     hiddenText: new WeakMap(),
     hiddenRoots: new WeakSet(),
@@ -444,15 +479,15 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
 
   // Absent caught/recoverable callbacks are inert: a boundary already handled
   // a caught error, and a recoverable error needs no action. A supplied
-  // callback that throws is captured into the deferred channel, never thrown
-  // back into React's bookkeeping.
+  // callback that throws is captured by `recordError`, never thrown back
+  // into React's bookkeeping.
   const reportCaughtError = (error: unknown, info: ErrorInfo): void => {
     const callback = callbacks.onCaughtError
     if (callback === undefined) return
     try {
       callback(error, info)
     } catch (thrown) {
-      deferError(state, thrown)
+      recordError(state, thrown, 'callback')
     }
   }
   const reportRecoverableError = (error: unknown, info: ErrorInfo): void => {
@@ -461,21 +496,21 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
     try {
       callback(error, info)
     } catch (thrown) {
-      deferError(state, thrown)
+      recordError(state, thrown, 'callback')
     }
   }
-  // An uncaught error with no callback fails loud, but synchronously: it is
-  // deferred like any callback throw and rethrown by the driving call.
+  // An uncaught error with no callback fails loud through `recordError`: by
+  // the driving call when there is one, otherwise on the next macrotask.
   const reportUncaughtError = (error: unknown, info: ErrorInfo): void => {
     const callback = callbacks.onUncaughtError
     if (callback === undefined) {
-      deferError(state, error)
+      recordError(state, error, 'uncaught')
       return
     }
     try {
       callback(error, info)
     } catch (thrown) {
-      deferError(state, thrown)
+      recordError(state, thrown, 'callback')
     }
   }
 
@@ -487,89 +522,110 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
     reportRecoverableError,
   )
 
-  const throwDeferredError = (): void => {
-    const deferred = state.deferredError
-    if (deferred === null) return
-    state.deferredError = null
-    throw deferred.error
-  }
-
-  // Drives React work until the root is quiescent. One pass drains the
-  // root-schedule microtasks, flushes sync work, then passive effects. Any
-  // of those can schedule more work (a setState or startTransition from a
-  // layout or passive effect), so the pass repeats while work was done or
-  // new microtasks were queued, up to a bound that names the likely cause.
+  // Drives React work until the root is quiescent. One pass flushes sync
+  // work, drains the root-schedule microtasks, flushes sync work again,
+  // then passive effects. Any of those can schedule more work (a setState or
+  // startTransition from a layout or passive effect), so the pass repeats
+  // while work was done or new microtasks were queued, up to a bound that
+  // names the likely cause. Only the outermost driving call settles: an
+  // inner call (an effect or onCommit calling back into the root) performs
+  // its synchronous work and leaves settling to the outer loop, which keeps
+  // iterating until nothing is pending.
   const settle = (): void => {
-    state.settling = true
-    try {
-      for (let iteration = 0; iteration < MAX_FLUSH_ITERATIONS; iteration++) {
-        let didWork = false
-        reconciler.flushSyncFromReconciler(() => {
-          // Sync work first: its layout effects may start transitions, and
-          // draining first would run React's schedule callback, which
-          // clears the event-transition lane those transitions rely on for
-          // eager admission. The second flush admits whatever the drained
-          // schedule callback left sync.
-          reconciler.flushSyncWork()
-          if (state.microtasks.drain()) didWork = true
-          reconciler.flushSyncWork()
-        })
-        if (reconciler.flushPassiveEffects()) didWork = true
-        if (state.microtasks.size() > 0) didWork = true
-        if (!didWork) return
-      }
-      throw new Error(
-        `glyph: flush did not settle after ${MAX_FLUSH_ITERATIONS} iterations; ` +
-          'an effect or render is likely scheduling updates unconditionally',
-      )
-    } finally {
-      state.settling = false
+    for (let iteration = 0; iteration < MAX_FLUSH_ITERATIONS; iteration++) {
+      let didWork = false
+      reconciler.flushSyncFromReconciler(() => {
+        // Sync work first: its layout effects may start transitions, and
+        // draining first would run React's schedule callback, which
+        // clears the event-transition lane those transitions rely on for
+        // eager admission. The second flush admits whatever the drained
+        // schedule callback left sync.
+        reconciler.flushSyncWork()
+        if (state.microtasks.drain()) didWork = true
+        reconciler.flushSyncWork()
+      })
+      if (reconciler.flushPassiveEffects()) didWork = true
+      if (state.microtasks.size() > 0) didWork = true
+      if (!didWork) return
     }
+    throw new Error(
+      `glyph: flush did not settle after ${MAX_FLUSH_ITERATIONS} iterations; ` +
+        'an effect or render is likely scheduling updates unconditionally',
+    )
   }
 
-  const flush = (): void => {
-    settle()
-    throwDeferredError()
+  // Owns one synchronous driving call (`render`, `unmount`, `flushSync`,
+  // `discreteUpdates`). The outermost call empties the error list on entry
+  // and on exit, so no error can leak into a later call; every error
+  // recorded during the call surfaces from it, aggregated when several.
+  const drive = (work: () => void): void => {
+    const outermost = state.drivingDepth === 0
+    if (outermost) {
+      state.errors = []
+      state.settling = true
+    }
+    state.drivingDepth += 1
+    let failure: {readonly error: unknown} | null = null
+    try {
+      work()
+      if (outermost) settle()
+    } catch (error) {
+      failure = {error}
+    }
+    state.drivingDepth -= 1
+    if (!outermost) {
+      if (failure !== null) throw failure.error
+      return
+    }
+    state.settling = false
+    const errors = state.errors
+    state.errors = []
+    if (failure !== null) {
+      if (errors.length === 0) throw failure.error
+      throw new AggregateError([...errors, failure.error], MULTIPLE_ERRORS_MESSAGE)
+    }
+    throwRecordedErrors(errors)
   }
 
   return {
     element,
     render(node: ReactNode): void {
-      reconciler.updateContainerSync(node, handle, null, null)
-      flush()
+      drive(() => {
+        reconciler.updateContainerSync(node, handle, null, null)
+      })
     },
     unmount(): void {
-      reconciler.updateContainerSync(null, handle, null, null)
-      flush()
-    },
-    flushSync: flush,
-    discreteUpdates(fn: () => void): void {
-      // The caller's throw is captured, not propagated through React's
-      // discrete-update bookkeeping, so queued work still settles and the
-      // root stays usable; it is rethrown once the root is quiescent.
-      const failures: DeferredError[] = []
-      reconciler.flushSyncFromReconciler(() => {
-        reconciler.discreteUpdates(
-          () => {
-            try {
-              fn()
-            } catch (error) {
-              failures.push({error})
-            }
-            reconciler.flushSyncWork()
-            state.microtasks.drain()
-            reconciler.flushSyncWork()
-          },
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-        )
+      drive(() => {
+        reconciler.updateContainerSync(null, handle, null, null)
       })
-      settle()
-      const failure = failures[0]
-      if (failure !== undefined) throw failure.error
-      throwDeferredError()
+    },
+    flushSync(): void {
+      drive(() => undefined)
+    },
+    discreteUpdates(fn: () => void): void {
+      // The caller's throw is recorded, not propagated through React's
+      // discrete-update bookkeeping, so queued work still settles and the
+      // root stays usable; `drive` surfaces it once quiescent.
+      drive(() => {
+        reconciler.flushSyncFromReconciler(() => {
+          reconciler.discreteUpdates(
+            () => {
+              try {
+                fn()
+              } catch (error) {
+                recordError(state, error, 'callback')
+              }
+              reconciler.flushSyncWork()
+              state.microtasks.drain()
+              reconciler.flushSyncWork()
+            },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          )
+        })
+      })
     },
   }
 }

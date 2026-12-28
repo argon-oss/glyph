@@ -36,14 +36,18 @@ export type RendererCallbacks = {
    * session recomputes layout and renders from the tree. A throw is captured
    * outside React's commit stack and rethrown by the driving
    * `render`/`discreteUpdates`/`flushSync` call once React has finished
-   * unwinding, so the root stays usable for the next call.
+   * unwinding, so the root stays usable for the next call. When one driving
+   * call produces several errors, they surface together as one
+   * `AggregateError`; errors reported with no driving call active (async
+   * work) surface as an uncaught exception on the next macrotask.
    */
   readonly onCommit: RendererCallback
   /**
    * Called with a React error that was not caught by an error boundary.
-   * When absent the error is stored and rethrown synchronously by the
-   * driving call, after React finishes its bookkeeping. A supplied callback
-   * is not wrapped by React: its throw surfaces the same way.
+   * When absent the error is rethrown synchronously by the driving call,
+   * after React finishes its bookkeeping — or, when no driving call is
+   * active, as an uncaught exception on the next macrotask. A supplied
+   * callback is not wrapped by React: its throw surfaces the same way.
    */
   readonly onUncaughtError?: (error: unknown, info: {componentStack?: string | null}) => void
   /**

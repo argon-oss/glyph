@@ -287,3 +287,383 @@ test('microtask drain runs callbacks scheduled while draining', () => {
   assert.equal(queue.drain(), true)
   assert.deepEqual(order, [1, 2])
 })
+
+test('a passive effect that calls render then startTransition settles in the outer render', () => {
+  let rootRef: GlyphRoot | undefined
+  function App(): ReturnType<typeof h> {
+    const [n, setN] = useState(0)
+    useEffect(() => {
+      if (n === 0) {
+        rootRef?.render(h(App))
+        startTransition(() => {
+          setN(1)
+        })
+      }
+    }, [n])
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot()
+  rootRef = root
+  root.render(h(App))
+  assert.equal(textOf(root), 'n=1')
+  root.unmount()
+})
+
+test('an onCommit that calls flushSync then startTransition settles in the outer discreteUpdates', () => {
+  let rootRef: GlyphRoot | undefined
+  let setN: (n: number) => void = () => undefined
+  let setGo: (go: boolean) => void = () => undefined
+  let armed = false
+  let fired = false
+  function App(): ReturnType<typeof h> {
+    const [n, setNState] = useState(0)
+    const [go, setGoState] = useState(false)
+    setN = setNState
+    setGo = setGoState
+    return h('glyph-text', null, `go=${String(go)} n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      if (armed && !fired) {
+        fired = true
+        rootRef?.flushSync()
+        startTransition(() => {
+          setN(1)
+        })
+      }
+    },
+  })
+  rootRef = root
+  root.render(h(App))
+  assert.equal(textOf(root), 'go=false n=0')
+  armed = true
+  root.discreteUpdates(() => {
+    setGo(true)
+  })
+  assert.equal(textOf(root), 'go=true n=1')
+  root.unmount()
+})
+
+test('a nested render whose commit throws in onCommit surfaces once and the root recovers', () => {
+  let rootRef: GlyphRoot | undefined
+  const commitErr = new Error('commit boom')
+  let commitNo = 0
+  function App(): ReturnType<typeof h> {
+    const [n] = useState(0)
+    useEffect(() => {
+      if (n === 0) rootRef?.render(h(App))
+    }, [n])
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      commitNo += 1
+      if (commitNo === 2) throw commitErr
+    },
+  })
+  rootRef = root
+  let caught: unknown
+  try {
+    root.render(h(App))
+  } catch (error) {
+    caught = error
+  }
+  assert.equal(caught, commitErr)
+  assert.equal(textOf(root), 'n=0')
+  root.render(h('glyph-text', null, 'after'))
+  assert.equal(textOf(root), 'after')
+  root.unmount()
+})
+
+test('a nested flushSync whose commit throws in onCommit surfaces once and the root recovers', () => {
+  let rootRef: GlyphRoot | undefined
+  const commitErr = new Error('commit boom')
+  let armed = false
+  function App(): ReturnType<typeof h> {
+    const [n, setN] = useState(0)
+    useEffect(() => {
+      if (n === 0) {
+        setN(1)
+        rootRef?.flushSync()
+      }
+    }, [n])
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      if (armed) {
+        armed = false
+        throw commitErr
+      }
+    },
+  })
+  rootRef = root
+  armed = true
+  let caught: unknown
+  try {
+    root.render(h(App))
+  } catch (error) {
+    caught = error
+  }
+  assert.equal(caught, commitErr)
+  assert.equal(textOf(root), 'n=1')
+  root.render(h('glyph-text', null, 'after'))
+  assert.equal(textOf(root), 'after')
+  root.unmount()
+})
+
+test('discreteUpdates aggregates the callback error and the commit error, then goes clean', () => {
+  const fnErr = new Error('fn boom')
+  const commitErr = new Error('commit boom')
+  let setN: (n: number) => void = () => undefined
+  let armed = false
+  function App(): ReturnType<typeof h> {
+    const [n, setNState] = useState(0)
+    setN = setNState
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      if (armed) {
+        armed = false
+        throw commitErr
+      }
+    },
+  })
+  root.render(h(App))
+  armed = true
+  let caught: unknown
+  try {
+    root.discreteUpdates(() => {
+      setN(1)
+      throw fnErr
+    })
+  } catch (error) {
+    caught = error
+  }
+  assert.ok(caught instanceof AggregateError)
+  assert.equal(caught.message, 'glyph: multiple errors occurred during one render call')
+  assert.deepEqual(caught.errors, [fnErr, commitErr])
+  assert.equal(textOf(root), 'n=1')
+  assert.doesNotThrow(() => {
+    root.flushSync()
+  })
+  root.unmount()
+})
+
+test('a boundary error surfaces the caught-handler throw and the commit throw together', () => {
+  const caughtErr = new Error('caught handler boom')
+  const commitErr = new Error('commit boom')
+  const Boom = boom('boom')
+  let commitFired = false
+  const {root} = makeRoot({
+    onCaughtError: () => {
+      throw caughtErr
+    },
+    onUncaughtError: () => undefined,
+    onCommit: () => {
+      if (!commitFired) {
+        commitFired = true
+        throw commitErr
+      }
+    },
+  })
+  let caught: unknown
+  try {
+    root.render(h(Boundary, null, h(Boom)))
+  } catch (error) {
+    caught = error
+  }
+  assert.ok(caught instanceof AggregateError)
+  assert.equal(caught.message, 'glyph: multiple errors occurred during one render call')
+  // React runs the first commit's onCommit before it reports the caught
+  // error, so occurrence order here is commit first, caught handler second.
+  assert.deepEqual(caught.errors, [commitErr, caughtErr])
+  assert.equal(textOf(root), 'caught boom')
+  root.unmount()
+})
+
+test('two throwing commits inside one settle aggregate in occurrence order', () => {
+  const first = new Error('first commit boom')
+  const second = new Error('second commit boom')
+  let commitNo = 0
+  function App(): ReturnType<typeof h> {
+    const [n, setN] = useState(0)
+    useEffect(() => {
+      if (n < 2) setN(n + 1)
+    }, [n])
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      commitNo += 1
+      if (commitNo === 1) throw first
+      if (commitNo === 2) throw second
+    },
+  })
+  let caught: unknown
+  try {
+    root.render(h(App))
+  } catch (error) {
+    caught = error
+  }
+  assert.ok(caught instanceof AggregateError)
+  assert.deepEqual(caught.errors, [first, second])
+  assert.equal(textOf(root), 'n=2')
+  assert.doesNotThrow(() => {
+    root.flushSync()
+  })
+  root.unmount()
+})
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+/**
+ * Run `trigger`, collecting the first uncaught exception it produces. The
+ * test runner's own uncaughtException listeners are saved and restored
+ * around the capture so they do not attribute the expected exception to
+ * the test itself.
+ */
+async function captureUncaught(trigger: () => void): Promise<unknown> {
+  const received: unknown[] = []
+  const handler = (error: unknown): void => {
+    received.push(error)
+  }
+  const prior = process.listeners('uncaughtException')
+  process.removeAllListeners('uncaughtException')
+  process.once('uncaughtException', handler)
+  try {
+    trigger()
+    await wait(80)
+    return received[0]
+  } finally {
+    process.removeListener('uncaughtException', handler)
+    for (const listener of prior) process.on('uncaughtException', listener)
+  }
+}
+
+test('a timer-driven component error with no onUncaughtError surfaces on the next macrotask', async () => {
+  let setN: (n: number) => void = () => undefined
+  function App(): ReturnType<typeof h> {
+    const [n, setNState] = useState(0)
+    setN = setNState
+    if (n === 1) throw new Error('async boom')
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot()
+  root.render(h(App))
+  const caught = await captureUncaught(() => {
+    setTimeout(() => {
+      setN(1)
+    }, 0)
+  })
+  assert.ok(caught instanceof Error)
+  assert.ok(!(caught instanceof AggregateError))
+  assert.equal(caught.message, 'async boom')
+  assert.doesNotThrow(() => {
+    root.flushSync()
+  })
+  root.render(h('glyph-text', null, 'recovered'))
+  assert.equal(textOf(root), 'recovered')
+  root.unmount()
+})
+
+test('a timer-driven throwing onCommit surfaces on the next macrotask', async () => {
+  const commitErr = new Error('async commit boom')
+  let setN: (n: number) => void = () => undefined
+  let armed = false
+  function App(): ReturnType<typeof h> {
+    const [n, setNState] = useState(0)
+    setN = setNState
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      if (armed) {
+        armed = false
+        throw commitErr
+      }
+    },
+  })
+  root.render(h(App))
+  armed = true
+  const caught = await captureUncaught(() => {
+    setTimeout(() => {
+      setN(1)
+    }, 0)
+  })
+  assert.equal(caught, commitErr)
+  assert.doesNotThrow(() => {
+    root.flushSync()
+  })
+  root.unmount()
+})
+
+test('async errors before one tick aggregate with the component error first', async () => {
+  const commitErr = new Error('async commit boom')
+  let setN: (n: number) => void = () => undefined
+  let armed = false
+  function App(): ReturnType<typeof h> {
+    const [n, setNState] = useState(0)
+    setN = setNState
+    if (n === 1) throw new Error('async boom')
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onCommit: () => {
+      if (armed) {
+        armed = false
+        throw commitErr
+      }
+    },
+  })
+  root.render(h(App))
+  armed = true
+  const caught = await captureUncaught(() => {
+    setTimeout(() => {
+      setN(1)
+    }, 0)
+  })
+  assert.ok(caught instanceof AggregateError)
+  assert.equal(caught.errors.length, 2)
+  const original = caught.errors[0]
+  assert.ok(original instanceof Error)
+  assert.equal(original.message, 'async boom')
+  assert.equal(caught.errors[1], commitErr)
+  assert.doesNotThrow(() => {
+    root.flushSync()
+  })
+  root.unmount()
+})
+
+test('a timer-driven error with onUncaughtError installed goes to the callback only', async () => {
+  const recorded: unknown[] = []
+  let setN: (n: number) => void = () => undefined
+  function App(): ReturnType<typeof h> {
+    const [n, setNState] = useState(0)
+    setN = setNState
+    if (n === 1) throw new Error('async boom')
+    return h('glyph-text', null, `n=${n}`)
+  }
+  const {root} = makeRoot({
+    onUncaughtError: (error) => {
+      recorded.push(error)
+    },
+  })
+  root.render(h(App))
+  const caught = await captureUncaught(() => {
+    setTimeout(() => {
+      setN(1)
+    }, 0)
+  })
+  assert.equal(caught, undefined)
+  assert.equal(recorded.length, 1)
+  const original = recorded[0]
+  assert.ok(original instanceof Error)
+  assert.equal(original.message, 'async boom')
+  root.unmount()
+})
