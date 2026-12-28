@@ -65,6 +65,55 @@ type RendererState = {
   deferredError: DeferredError | null
   /** True while the renderer itself is driving React work to quiescence. */
   settling: boolean
+  /** Intended value of each text node blanked by a hidden carrier, keyed weakly so removed nodes are collected. */
+  readonly hiddenText: WeakMap<TextNode, string>
+  /** Style-carrier elements (no layout node) currently hidden by React. */
+  readonly hiddenRoots: WeakSet<DOMElement>
+  /** Raw text nodes currently hidden by React. */
+  readonly hiddenTexts: WeakSet<TextNode>
+}
+
+function collectTextNodes(node: DOMNode, out: TextNode[]): void {
+  if (node.nodeName === '#text') {
+    out.push(node)
+    return
+  }
+  for (const child of node.children) collectTextNodes(child, out)
+}
+
+/** A text node is hidden when a hidden carrier or the node itself is marked. */
+function isTextHidden(state: RendererState, text: TextNode): boolean {
+  if (state.hiddenTexts.has(text)) return true
+  let parent = text.parent
+  while (parent !== null) {
+    if (state.hiddenRoots.has(parent)) return true
+    parent = parent.parent
+  }
+  return false
+}
+
+/** Stash the intended value (first hide wins) and blank the node. */
+function stashAndBlank(state: RendererState, text: TextNode): void {
+  if (!state.hiddenText.has(text)) state.hiddenText.set(text, text.nodeValue)
+  setTextNodeValue(text, '')
+}
+
+function restoreText(state: RendererState, text: TextNode): void {
+  if (isTextHidden(state, text)) return
+  const stashed = state.hiddenText.get(text)
+  if (stashed === undefined) return
+  state.hiddenText.delete(text)
+  setTextNodeValue(text, stashed)
+}
+
+/** Blank or restore every text node under `root` according to current marks. */
+function syncHiddenText(state: RendererState, root: DOMNode): void {
+  const texts: TextNode[] = []
+  collectTextNodes(root, texts)
+  for (const text of texts) {
+    if (isTextHidden(state, text)) stashAndBlank(state, text)
+    else restoreText(state, text)
+  }
 }
 
 type DeferredError = {readonly error: unknown}
@@ -175,6 +224,7 @@ function createHostConfig(
     },
     appendInitialChild(parent, child) {
       appendChild(parent, child)
+      syncHiddenText(state, child)
     },
     // `autoFocus` is stored as an attribute and consumed by the input layer,
     // so there is no mount-time work for the renderer to request.
@@ -226,15 +276,19 @@ function createHostConfig(
     // -- Mutation -------------------------------------------------------------
     appendChild(parent, child) {
       appendChild(parent, child)
+      syncHiddenText(state, child)
     },
     appendChildToContainer(container, child) {
       appendChild(container, child)
+      syncHiddenText(state, child)
     },
     insertBefore(parent, child, beforeChild) {
       insertBefore(parent, child, beforeChild)
+      syncHiddenText(state, child)
     },
     insertInContainerBefore(container, child, beforeChild) {
       insertBefore(container, child, beforeChild)
+      syncHiddenText(state, child)
     },
     removeChild(parent, child) {
       removeChild(parent, child)
@@ -243,6 +297,13 @@ function createHostConfig(
       removeChild(container, child)
     },
     commitTextUpdate(textInstance, _oldText, newText) {
+      // While hidden the new value goes to the stash, so an update cannot
+      // reappear in the visible text before the subtree is unhidden.
+      if (isTextHidden(state, textInstance)) {
+        state.hiddenText.set(textInstance, newText)
+        setTextNodeValue(textInstance, '')
+        return
+      }
       setTextNodeValue(textInstance, newText)
     },
     commitMount: () => undefined,
@@ -252,15 +313,26 @@ function createHostConfig(
       updateProps(instance, instance.nodeName, previousProps, nextProps)
     },
     hideInstance(instance) {
-      // Style carriers (virtual text, links) own no layout node; their text
-      // children are hidden through `hideTextInstance`.
-      if (instance.layout === null) return
+      // React calls this only on the direct host instance of a hidden
+      // subtree. A layout-owning instance hides through display-none; a
+      // style carrier (virtual text, link) owns no layout node, so its
+      // text descendants are blanked into the stash instead, or they would
+      // leak into an ancestor text element's plain text.
+      if (instance.layout === null) {
+        state.hiddenRoots.add(instance)
+        syncHiddenText(state, instance)
+        return
+      }
       instance.layout.setDisplay(LayoutDisplay.None)
       markDirty(instance)
     },
     unhideInstance(instance, props) {
       const layout = instance.layout
-      if (layout === null) return
+      if (layout === null) {
+        state.hiddenRoots.delete(instance)
+        syncHiddenText(state, instance)
+        return
+      }
       // `setStyle` would skip an unchanged style, leaving the hidden display
       // in place, so restore the display the effective style asks for.
       const display = effectiveStyle(props).layout?.display ?? LayoutDisplay.Flex
@@ -269,10 +341,21 @@ function createHostConfig(
       markDirty(instance)
     },
     hideTextInstance(textInstance) {
-      setTextNodeValue(textInstance, '')
+      state.hiddenTexts.add(textInstance)
+      stashAndBlank(state, textInstance)
     },
     unhideTextInstance(textInstance, text) {
-      setTextNodeValue(textInstance, text)
+      state.hiddenTexts.delete(textInstance)
+      if (isTextHidden(state, textInstance)) {
+        // Still under a hidden carrier: refresh the stash with React's
+        // current text and stay blank.
+        state.hiddenText.set(textInstance, text)
+        setTextNodeValue(textInstance, '')
+        return
+      }
+      const stashed = state.hiddenText.get(textInstance)
+      state.hiddenText.delete(textInstance)
+      setTextNodeValue(textInstance, stashed ?? text)
     },
     clearContainer(container) {
       for (const child of [...container.children]) removeChild(container, child)
@@ -341,6 +424,9 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
     microtasks: createMicrotaskQueue(),
     deferredError: null,
     settling: false,
+    hiddenText: new WeakMap(),
+    hiddenRoots: new WeakSet(),
+    hiddenTexts: new WeakSet(),
   }
   const config = createHostConfig(callbacks, state)
   const reconciler = createReconciler(config)
