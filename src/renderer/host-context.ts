@@ -1,9 +1,12 @@
 /**
  * Text nesting rules for host elements.
  *
- * Invariant: text strings live only inside a text context; only `glyph-text`
- * and `glyph-link` open one, `glyph-box` closes it, and a `glyph-text` nested
- * in a text context becomes the style carrier `glyph-virtual-text`.
+ * Invariant: text strings live only inside a text context; a `glyph-text`
+ * outside one opens it and a `glyph-link` always does, `glyph-box` closes it,
+ * and a `glyph-text` nested in a text context becomes the style carrier
+ * `glyph-virtual-text` without changing the context. Placement is validated
+ * when React enters an element (`getChildHostContext`), before any of its
+ * children exist, so the first error is always the structural one.
  */
 import type {ElementName} from '../dom/index.ts'
 
@@ -13,18 +16,25 @@ export type HostContext = {readonly isInsideText: boolean}
 export type HostElementName = Exclude<ElementName, 'glyph-root'>
 
 const OUTSIDE_TEXT: HostContext = {isInsideText: false}
+const INSIDE_TEXT: HostContext = {isInsideText: true}
 
 export function rootHostContext(): HostContext {
   return OUTSIDE_TEXT
 }
 
+/** Host context React assigns to the children of an element of `type` placed in `parent`. */
 export function childHostContext(parent: HostContext, type: string): HostContext {
   switch (type) {
     case 'glyph-box':
+      if (parent.isInsideText) throw new Error("<Box> can't be nested inside <Text> component")
       return OUTSIDE_TEXT
     case 'glyph-text':
+      // A nested <Text> is a virtual text carrier, not a new text root: it
+      // keeps the surrounding context object, which is already inside text.
+      return parent.isInsideText ? parent : INSIDE_TEXT
     case 'glyph-link':
-      return parent.isInsideText && type === 'glyph-text' ? parent : {isInsideText: true}
+      if (!parent.isInsideText) throw new Error('<Link> must be rendered inside <Text> component')
+      return INSIDE_TEXT
     case 'glyph-root':
       throw rootElementError()
     default:
@@ -32,16 +42,19 @@ export function childHostContext(parent: HostContext, type: string): HostContext
   }
 }
 
-/** Validate placement and return the DOM element name for a React host type. */
+/**
+ * The DOM element name for a React host type. `context` is the host context
+ * React passes to `createInstance`, i.e. the one assigned by the parent, so a
+ * `glyph-text` whose parent is a text element becomes `glyph-virtual-text`.
+ * Placement was already validated when React entered the parent's children.
+ */
 export function resolveElementName(type: string, context: HostContext): HostElementName {
   switch (type) {
     case 'glyph-box':
-      if (context.isInsideText) throw new Error("<Box> can't be nested inside <Text> component")
       return 'glyph-box'
     case 'glyph-text':
       return context.isInsideText ? 'glyph-virtual-text' : 'glyph-text'
     case 'glyph-link':
-      if (!context.isInsideText) throw new Error('<Link> must be rendered inside <Text> component')
       return 'glyph-link'
     case 'glyph-root':
       throw rootElementError()
