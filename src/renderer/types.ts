@@ -33,7 +33,11 @@ export type RendererCallbacks = {
   /**
    * Called after every React commit, including commits whose DOM writes were
    * all no-ops (an unchanged rerender, `render(null)`, `unmount()`); the
-   * session recomputes layout and renders from the tree. A throw is captured
+   * session recomputes layout and renders from the tree. One driving call
+   * can produce several commits — a discrete event containing both a sync
+   * update and a transition commits the sync lane first, then the
+   * transition, each with its own `onCommit` call and an intermediate tree
+   * observable through the callback. A throw is captured
    * outside React's commit stack and rethrown by the driving
    * `render`/`discreteUpdates`/`flushSync` call once React has finished
    * unwinding, so the root stays usable for the next call. When one driving
@@ -79,9 +83,11 @@ export type GlyphRoot = {
   flushSync(): void
   /**
    * Run `fn` inside discrete-event priority and flush synchronously
-   * (events → setState commits before returning). If `fn` throws, queued
-   * work still settles and the error then propagates, leaving the root
-   * usable.
+   * (events → setState commits before returning). A discrete event that
+   * contains both a sync update and a transition can commit twice before
+   * returning (sync lane first, then the transition, one `onCommit` each).
+   * If `fn` throws, queued work still settles and the error then
+   * propagates, leaving the root usable.
    */
   discreteUpdates(fn: () => void): void
 }

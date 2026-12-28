@@ -62,9 +62,12 @@ test('nested transitions inside one discreteUpdates commit together before it re
   assert.equal(m.text(), 'value=2')
 })
 
-test('a transition started outside discreteUpdates is not committed until flushSync', () => {
+test('a transition started outside a discrete event stays pending in the current tick and commits on flushSync()', () => {
   const app = counter(0)
   const m = mount(app.render())
+  // Outside a discrete event a transition is not synchronous: it is pending
+  // for the rest of this tick and commits either on the next native
+  // microtask (the renderer queue's drain) or earlier on flushSync().
   startTransition(() => app.set(1))
   assert.equal(m.text(), 'value=0')
   m.root.flushSync()
@@ -72,6 +75,16 @@ test('a transition started outside discreteUpdates is not committed until flushS
   assert.equal(m.commits(), 2)
   // Nothing is left pending: another flush is a no-op.
   m.root.flushSync()
+  assert.equal(m.commits(), 2)
+})
+
+test('a transition started outside a discrete event commits on the next microtask tick', async () => {
+  const app = counter(0)
+  const m = mount(app.render())
+  startTransition(() => app.set(1))
+  assert.equal(m.text(), 'value=0')
+  await Promise.resolve()
+  assert.equal(m.text(), 'value=1')
   assert.equal(m.commits(), 2)
 })
 

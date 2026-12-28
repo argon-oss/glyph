@@ -10,7 +10,9 @@
  *
  * Invariant: a throwing callback never strands the rest of the queue. The
  * throwing callback is consumed, the remainder is rescheduled on a native
- * microtask, and the error propagates to the drainer.
+ * microtask, and the error propagates to the drainer. When nobody drains
+ * manually, that propagation happens inside the native microtask drain and
+ * escapes as an uncaught exception.
  */
 export type MicrotaskQueue = {
   readonly schedule: (fn: () => unknown) => void
