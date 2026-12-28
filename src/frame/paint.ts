@@ -11,8 +11,10 @@
  * - Painting follows document order: a box fills its background, draws its
  *   border, paints its text, paints its children, then marks selection
  *   metadata, so later siblings overpaint earlier ones.
- * - Text lines are exactly `layoutText(element, contentWidth)`, clipped to
- *   the content box; every painted cluster carries the merged `TextStyle`
+ * - Text lines are `layoutText(element, contentWidth)` reordered into
+ *   visual order with the Unicode Bidirectional Algorithm (auto paragraph
+ *   direction) and clipped to the content box; every painted cluster
+ *   carries the merged `TextStyle`
  *   and hyperlink of the segment it came from, and an ellipsis inserted by a
  *   truncate mode takes the style of the adjacent kept cluster. A cluster
  *   whose segment background is default takes the effective box background
@@ -22,7 +24,7 @@
 import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
 import {LayoutEdge, type Edges, type Rectangle, type Size} from '../layout/index.ts'
 import {createScreen, markNoSelect, setText, type Screen, type SetTextOptions} from '../screen/index.ts'
-import {expandTabs, stringWidth, type TextWrapMode} from '../text/index.ts'
+import {expandTabs, mirrorCluster, reorderBidi, stringWidth, type TextWrapMode} from '../text/index.ts'
 import {defaultStyle, stylesEqual, type Color, type TextStyle} from '../termio/index.ts'
 import type {Cursor} from './model.ts'
 
@@ -603,11 +605,21 @@ function paintText(screen: Screen, element: DOMElement, rect: Rectangle, effecti
     if (line === undefined) continue
     const y = contentY + row
     if (y >= contentBottom) break
+    // Reorder the line's clusters into visual order (UAX #9, auto paragraph
+    // direction) before clipping: explicit formatting clusters removed by
+    // X9 drop out, and odd-level clusters take their mirroring glyph.
+    const reordered = reorderBidi(line.clusters.map((cluster) => cluster.text), 'auto')
+    const visualClusters: PaintedCluster[] = []
+    for (const index of reordered.visual) {
+      const cluster = line.clusters[index]
+      if (cluster === undefined) continue
+      visualClusters.push(reordered.mirrored.has(index) ? {...cluster, text: mirrorCluster(cluster.text)} : cluster)
+    }
     // Clip at the cluster level before merging runs, so a run cut mid-way
     // never writes past the right edge and no partial wide pair is written.
     const kept: PaintedCluster[] = []
     let clipX = contentX
-    for (const cluster of line.clusters) {
+    for (const cluster of visualClusters) {
       const width = stringWidth(cluster.text)
       if (width === 0) {
         if (clipX >= contentX && clipX <= contentRight) kept.push(withEffectiveBackground(cluster, effectiveBackground))
