@@ -3,7 +3,9 @@
  *
  * Invariant: state survives every chunk boundary. `feed` emits events only for
  * complete sequences; `flush` resolves any pending partial sequence so no
- * input is silently discarded. Bracketed paste is collected verbatim.
+ * input is silently discarded. An incomplete UTF-8 tail at flush is the one
+ * exception: it is not a character, so it is dropped instead of surfacing as
+ * U+FFFD. Bracketed paste is collected verbatim.
  */
 
 import {decodeSequence, decodeText, type DecodedKey} from './keys.ts'
@@ -31,10 +33,14 @@ export class Parser implements InputParser {
   flush(): InputEvent[] {
     const events: InputEvent[] = []
     const decoded = this.decoder.decode()
-    if (decoded.length > 0) events.push(...this.consume(decoded))
+    // A held incomplete UTF-8 sequence decodes to a lone replacement character
+    // on the final call; drop it rather than synthesize a key press.
+    if (decoded.length > 0 && decoded !== '\uFFFD') events.push(...this.consume(decoded))
     if (this.mode.kind === 'paste') {
-      if (this.pastePending.length > 0) this.pasteChunks.push(this.pastePending)
+      // Pending scanner bytes were paste content, not a sequence.
+      this.pasteChunks.push(this.pastePending, this.tokenizer.pending)
       this.pastePending = ''
+      this.tokenizer.reset()
       events.push({type: 'paste', text: this.finishPaste()})
     }
     for (const token of this.tokenizer.flush()) this.processToken(token, events)
@@ -51,10 +57,16 @@ export class Parser implements InputParser {
 
   private consume(text: string): InputEvent[] {
     const events: InputEvent[] = []
-    const tokens = this.mode.kind === 'paste'
-      ? this.scanPaste(text, events)
-      : this.tokenizer.feed(text)
-    for (const token of tokens) this.processToken(token, events)
+    if (this.mode.kind === 'paste') {
+      // The scanner may still hold a partial escape from the chunk that opened
+      // the paste (or that ended inside it). Those bytes are paste content,
+      // not a sequence, so they are prepended to the raw paste scan.
+      const pending = this.tokenizer.pending
+      if (pending.length > 0) this.tokenizer.reset()
+      for (const token of this.scanPaste(pending + text, events)) this.processToken(token, events)
+      return events
+    }
+    for (const token of this.tokenizer.feed(text)) this.processToken(token, events)
     return events
   }
 
@@ -70,7 +82,7 @@ export class Parser implements InputParser {
     if (end < 0) {
       const keep = longestSuffixPrefix(combined, PASTE_END)
       this.pasteChunks.push(combined.slice(0, combined.length - keep))
-      this.pastePending = keep
+      this.pastePending = combined.slice(combined.length - keep)
       return []
     }
     this.pasteChunks.push(combined.slice(0, end))

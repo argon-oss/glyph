@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {createInputParser, type InputEvent} from '../../src/input/index.ts'
+
+const MIXED = [
+  'a',
+  '\x1b[A',
+  '\x1b[200~inner\x1b[A\x1b[201~',
+  '\x1b]11;rgb:0000/0000/0000\x07',
+  '\x1b[<0;12;34M',
+  '\x1b[97;5:1:65u',
+].join('')
+
+function decode(chunks: readonly string[]): InputEvent[] {
+  const parser = createInputParser()
+  const events: InputEvent[] = []
+  for (const chunk of chunks) events.push(...parser.feed(chunk))
+  events.push(...parser.flush())
+  return events
+}
+
+test('streaming: whole input equals every single split', () => {
+  const expected = decode([MIXED])
+  for (let cut = 0; cut <= MIXED.length; cut++) {
+    assert.deepEqual(decode([MIXED.slice(0, cut), MIXED.slice(cut)]), expected, `cut ${cut}`)
+  }
+})
+
+test('streaming: whole input equals every second split', () => {
+  const expected = decode([MIXED])
+  for (let first = 0; first <= MIXED.length; first++) {
+    for (let second = first; second <= MIXED.length; second++) {
+      assert.deepEqual(
+        decode([MIXED.slice(0, first), MIXED.slice(first, second), MIXED.slice(second)]),
+        expected,
+        `cuts ${first},${second}`,
+      )
+    }
+  }
+})
+
+test('streaming: byte-wise Uint8Array feeding preserves multibyte UTF-8', () => {
+  const bytes = new TextEncoder().encode('éпривет\x1b[A')
+  const parser = createInputParser()
+  const events: InputEvent[] = []
+  for (const byte of bytes) events.push(...parser.feed(new Uint8Array([byte])))
+  events.push(...parser.flush())
+  assert.deepEqual(
+    events.map(e => e.type === 'key' ? e.text ?? e.name : null),
+    [...'éпривет', 'up'],
+  )
+  const unexpected = parser.feed(new Uint8Array([0xc3]))
+  assert.deepEqual(unexpected, [])
+  assert.deepEqual(parser.flush(), [])
+})
+
+test('streaming: reset clears partial escape, paste and decoder state', () => {
+  const parser = createInputParser()
+  assert.deepEqual(parser.feed('\x1b[1'), [])
+  parser.reset()
+  assert.deepEqual(parser.flush(), [])
+  assert.deepEqual(parser.feed('A').map(e => e.type === 'key' ? e.text : null), ['A'])
+
+  assert.deepEqual(parser.feed('\x1b[200~partial'), [])
+  parser.reset()
+  assert.deepEqual(parser.flush(), [])
+  assert.deepEqual(parser.feed('\x1b]10;rgb:1/2/3\x07'), [
+    {type: 'response', response: {type: 'osc', code: 10, data: 'rgb:1/2/3'}},
+  ])
+
+  assert.deepEqual(parser.feed(new Uint8Array([0xd0])), [])
+  parser.reset()
+  assert.deepEqual(parser.flush(), [])
+  assert.deepEqual(parser.feed('a').map(e => e.type === 'key' ? e.text : null), ['a'])
+})
+
+test('streaming: paste terminator split across chunks stays raw', () => {
+  const events = decode(['\x1b[200~x\x1b[2', '01~y'])
+  assert.deepEqual(events, [
+    {type: 'paste', text: 'x'},
+    {type: 'key', text: 'y', name: null, modifiers: {ctrl: false, shift: false, meta: false, super: false}, eventType: 1, sequence: 'y'},
+  ])
+})
