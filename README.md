@@ -120,6 +120,7 @@ npm install
 npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free graph
 npm test             # unit + golden tests
 npm run typecheck
+npm run lint         # contract linter (scripts/lint.mjs, no dependencies)
 npm run build
 ```
 

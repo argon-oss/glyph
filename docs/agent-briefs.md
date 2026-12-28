@@ -49,7 +49,7 @@ Public surface in <layer>/index.ts:
 ## Budget and stopping rule
 - First commit within the first 5 tool calls (types + empty/minimal index).
 - Finish within ~15 minutes or ~40 tool calls. If blocked, stop and report: what failed, evidence, 2 options.
-- Done means: npm run typecheck exit 0, node --test "test/**/*.test.ts" all pass, the checklist below is satisfied.
+- Done means: npm run typecheck exit 0, npm run lint exit 0, node --test "test/**/*.test.ts" all pass, the checklist below is satisfied.
 - After it is green, do exactly these checks and nothing more:
   1. <check, e.g. grep for exports with no callers outside src/layer>
   2. <check, e.g. npm run build>

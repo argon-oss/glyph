@@ -106,7 +106,7 @@ Each layer has a directory and an `index.ts` that is its **entire** public surfa
 - Tests live in the top-level `test/` directory, mirroring `src/` (`test/termio/...`), and are named `*.test.ts`. Do not put tests inside `src/`.
 - Use `node:test` and `node:assert/strict` only. No test framework dependency.
 - `tsconfig.json` is strict with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `erasableSyntaxOnly`. Code must compile with no errors and no suppression comments.
-- Commands: `npm test`, `npm run typecheck`, `npm run build`.
+- Commands: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`. `npm run lint` (`scripts/lint.mjs`, no dependencies) enforces the mechanical part of this contract: banned type escapes and non-null assertions in `src/`, module-level `let`, marker words, empty `catch`, file naming, React/Node/timer confinement, cross-layer imports through `index.ts`, and layer dependency order.
 
 ### Layer interface contracts
 
