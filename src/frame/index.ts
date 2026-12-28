@@ -19,4 +19,5 @@ export {
 export {serializeFrame} from './serialize.ts'
 export {planFrame, type FramePlan} from './plan.ts'
 export {frameDiagnostics} from './diagnostics.ts'
+export {paint, type Painted} from './paint.ts'
 export type {Patch} from '../screen/index.ts'
