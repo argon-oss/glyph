@@ -9,15 +9,19 @@
  *   painted element that owns a layout node; an element with `display: none`
  *   and its whole subtree are skipped.
  * - Painting follows document order: a box fills its background, draws its
- *   border, paints its children, then marks selection metadata, so later
- *   siblings overpaint earlier ones.
+ *   border, paints its text, paints its children, then marks selection
+ *   metadata, so later siblings overpaint earlier ones.
+ * - Text lines are exactly `layoutText(element, contentWidth)`; every painted
+ *   cluster carries the merged `TextStyle` and hyperlink of the segment it
+ *   came from, and an ellipsis inserted by a truncate mode takes the style of
+ *   the adjacent kept cluster.
  */
 
-import type {BorderSide, BorderStyle, BorderText, DOMElement, ElementStyle} from '../dom/index.ts'
+import {layoutText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
 import {LayoutEdge, type Edges, type Rectangle, type Size} from '../layout/index.ts'
 import {createScreen, markNoSelect, setText, type Screen, type SetTextOptions} from '../screen/index.ts'
-import {stringWidth} from '../text/index.ts'
-import {defaultStyle, type Color, type TextStyle} from '../termio/index.ts'
+import {stringWidth, type TextWrapMode} from '../text/index.ts'
+import {defaultStyle, stylesEqual, type Color, type TextStyle} from '../termio/index.ts'
 import type {Cursor} from './model.ts'
 
 export type Painted = {
@@ -30,6 +34,11 @@ export type Painted = {
 
 const SEGMENTER = new Intl.Segmenter('en', {granularity: 'grapheme'})
 const SPACE = ' '
+const TAB_WIDTH = 8
+const ELLIPSIS = '\u2026'
+const NEWLINE = '\n'
+const CARRIAGE_RETURN = '\r'
+const TAB = '\t'
 
 type BorderGlyphs = {
   readonly topLeft: string
@@ -53,6 +62,25 @@ const BORDER_GLYPHS: Record<BorderStyle, BorderGlyphs> = {
   classic: {topLeft: '+', top: '-', topRight: '+', right: '|', bottomRight: '+', bottom: '-', bottomLeft: '+', left: '|'},
   arrow: {topLeft: '↘', top: '─', topRight: '↙', right: '│', bottomRight: '↖', bottom: '─', bottomLeft: '↗', left: '│'},
   dashed: {topLeft: ' ', top: '╌', topRight: ' ', right: '╎', bottomRight: ' ', bottom: '╌', bottomLeft: ' ', left: '╎'},
+}
+
+/** One grapheme of the flattened segment stream; tabs are expanded and newlines kept. */
+type StreamCluster = {
+  readonly text: string
+  readonly style: TextStyle
+  readonly hyperlink: string | undefined
+  readonly isNewline: boolean
+}
+
+/** One painted cluster with the style and hyperlink of its source cluster. */
+type PaintedCluster = {
+  readonly text: string
+  readonly style: TextStyle
+  readonly hyperlink: string | undefined
+}
+
+type MappedLine = {
+  readonly clusters: readonly PaintedCluster[]
 }
 
 type PaintContext = {
@@ -264,6 +292,230 @@ function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle): void
   if (painted) paintBorderText(screen, rect, style, sides, borderText)
 }
 
+/** Flatten the segment stream into grapheme clusters, expanding tabs and keeping newlines. */
+function streamClusters(element: DOMElement): StreamCluster[] {
+  const clusters: StreamCluster[] = []
+  let column = 0
+  for (const segment of textSegments(element)) {
+    for (const {segment: text} of SEGMENTER.segment(segment.text)) {
+      // A carriage return occupies no cell; `setText` rejects it as a control.
+      if (text === CARRIAGE_RETURN) continue
+      if (text === NEWLINE) {
+        clusters.push({text, style: segment.style, hyperlink: segment.hyperlink, isNewline: true})
+        column = 0
+        continue
+      }
+      if (text === TAB) {
+        const spaces = TAB_WIDTH - (column % TAB_WIDTH)
+        for (let i = 0; i < spaces; i++) {
+          clusters.push({text: SPACE, style: segment.style, hyperlink: segment.hyperlink, isNewline: false})
+        }
+        column += spaces
+        continue
+      }
+      clusters.push({text, style: segment.style, hyperlink: segment.hyperlink, isNewline: false})
+      column += stringWidth(text)
+    }
+  }
+  return clusters
+}
+
+function lineClusters(line: string): string[] {
+  const out: string[] = []
+  for (const {segment} of SEGMENTER.segment(line)) {
+    if (segment !== CARRIAGE_RETURN) out.push(segment)
+  }
+  return out
+}
+
+function streamWidth(clusters: readonly StreamCluster[]): number {
+  let width = 0
+  for (const cluster of clusters) {
+    if (!cluster.isNewline) width += stringWidth(cluster.text)
+  }
+  return width
+}
+
+/**
+ * Map wrapped or untruncated lines back onto the stream by walking both in
+ * order. Newlines separate lines and spaces at a wrap break are dropped by
+ * the wrapper; both are skipped while searching for the next painted cluster.
+ */
+function mapSequential(lines: readonly string[], clusters: readonly StreamCluster[]): MappedLine[] {
+  let index = 0
+  const mapped: MappedLine[] = []
+  for (const line of lines) {
+    const out: PaintedCluster[] = []
+    for (const text of lineClusters(line)) {
+      while (index < clusters.length) {
+        const candidate = clusters[index]
+        if (candidate === undefined) break
+        if (candidate.text === text && !candidate.isNewline) break
+        if (candidate.isNewline || (candidate.text === SPACE && text !== SPACE)) {
+          index++
+          continue
+        }
+        throw new Error(`paint: painted cluster ${JSON.stringify(text)} has no source in the segment stream`)
+      }
+      const source = clusters[index]
+      if (source === undefined) {
+        throw new Error(`paint: painted cluster ${JSON.stringify(text)} has no source in the segment stream`)
+      }
+      out.push({text: source.text, style: source.style, hyperlink: source.hyperlink})
+      index++
+    }
+    mapped.push({clusters: out})
+  }
+  return mapped
+}
+
+function painted(cluster: StreamCluster): PaintedCluster {
+  return {text: cluster.text, style: cluster.style, hyperlink: cluster.hyperlink}
+}
+
+/** Split a cluster sequence at newline markers into painted lines. */
+function splitPainted(sequence: readonly StreamCluster[]): MappedLine[] {
+  const lines: MappedLine[] = []
+  let current: PaintedCluster[] = []
+  for (const cluster of sequence) {
+    if (cluster.isNewline) {
+      lines.push({clusters: current})
+      current = []
+      continue
+    }
+    current.push(painted(cluster))
+  }
+  lines.push({clusters: current})
+  return lines
+}
+
+/** Prefix clusters while their display width fits `budget`; newlines ride along. */
+function takePrefix(clusters: readonly StreamCluster[], budget: number): StreamCluster[] {
+  const kept: StreamCluster[] = []
+  let used = 0
+  for (const cluster of clusters) {
+    const width = cluster.isNewline ? 0 : stringWidth(cluster.text)
+    if (used + width > budget) break
+    kept.push(cluster)
+    used += width
+  }
+  return kept
+}
+
+/** Suffix clusters while their display width fits `budget`; newlines ride along. */
+function takeSuffix(clusters: readonly StreamCluster[], budget: number): StreamCluster[] {
+  const kept: StreamCluster[] = []
+  let used = 0
+  for (let i = clusters.length - 1; i >= 0; i--) {
+    const cluster = clusters[i]
+    if (cluster === undefined) continue
+    const width = cluster.isNewline ? 0 : stringWidth(cluster.text)
+    if (used + width > budget) break
+    kept.unshift(cluster)
+    used += width
+  }
+  return kept
+}
+
+/** The ellipsis borrows `adjacent`'s style; with nothing kept it takes the stream's first cluster. */
+function ellipsisCluster(adjacent: StreamCluster | undefined, first: StreamCluster | undefined): StreamCluster {
+  const source = adjacent ?? first
+  if (source !== undefined) {
+    return {text: ELLIPSIS, style: source.style, hyperlink: source.hyperlink, isNewline: false}
+  }
+  return {text: ELLIPSIS, style: defaultStyle(), hyperlink: undefined, isNewline: false}
+}
+
+/**
+ * Map a truncated result back onto the stream. The kept budgets mirror
+ * `wrapText` (width - 1 for one-sided truncation, half each for middle), so
+ * the kept clusters and the adjacent cluster whose style the ellipsis takes
+ * are exact.
+ */
+function mapTruncated(
+  mode: Exclude<TextWrapMode, 'wrap'>,
+  width: number,
+  clusters: readonly StreamCluster[],
+): MappedLine[] {
+  const first = clusters.find((cluster) => !cluster.isNewline)
+  switch (mode) {
+    case 'truncate':
+    case 'truncate-end': {
+      const prefix = takePrefix(clusters, width - 1)
+      const ellipsis = ellipsisCluster(prefix[prefix.length - 1], first)
+      return splitPainted([...prefix, ellipsis])
+    }
+    case 'truncate-start': {
+      const suffix = takeSuffix(clusters, width - 1)
+      const ellipsis = ellipsisCluster(suffix[0], first)
+      return splitPainted([ellipsis, ...suffix])
+    }
+    case 'truncate-middle': {
+      const leftBudget = Math.floor(width / 2)
+      const rightBudget = width - leftBudget - 1
+      const prefix = takePrefix(clusters, leftBudget)
+      const suffix = takeSuffix(clusters, rightBudget)
+      const ellipsis = ellipsisCluster(prefix[prefix.length - 1] ?? suffix[0], first)
+      return splitPainted([...prefix, ellipsis, ...suffix])
+    }
+  }
+}
+
+function mappedLines(element: DOMElement, contentWidth: number, clusters: readonly StreamCluster[]): MappedLine[] {
+  if (clusters.length === 0) return []
+  const lines = layoutText(element, contentWidth)
+  const mode = element.style.textWrap ?? 'wrap'
+  // Truncation happened exactly when the content is wider than the content box.
+  if (contentWidth > 0 && mode !== 'wrap' && streamWidth(clusters) > contentWidth) {
+    return mapTruncated(mode, contentWidth, clusters)
+  }
+  return mapSequential(lines, clusters)
+}
+
+/** Consecutive clusters with the same style and hyperlink are written in one `setText` call. */
+function clusterRuns(clusters: readonly PaintedCluster[]): PaintedCluster[] {
+  const runs: PaintedCluster[] = []
+  for (const cluster of clusters) {
+    const last = runs[runs.length - 1]
+    if (
+      last !== undefined &&
+      stylesEqual(last.style, cluster.style) &&
+      last.hyperlink === cluster.hyperlink
+    ) {
+      runs[runs.length - 1] = {text: last.text + cluster.text, style: last.style, hyperlink: last.hyperlink}
+    } else {
+      runs.push(cluster)
+    }
+  }
+  return runs
+}
+
+function paintText(screen: Screen, element: DOMElement, rect: Rectangle): void {
+  if (element.nodeName !== 'glyph-text') return
+  const border = computedBorder(element)
+  const padding = computedPadding(element)
+  const contentX = rect.x + border.left + padding.left
+  const contentY = rect.y + border.top + padding.top
+  const contentWidth = rect.width - border.left - border.right - padding.left - padding.right
+  const noSelect = element.style.noSelect === true
+  const lines = mappedLines(element, contentWidth, streamClusters(element))
+  for (let row = 0; row < lines.length; row++) {
+    const line = lines[row]
+    if (line === undefined) continue
+    const y = contentY + row
+    let x = contentX
+    for (const run of clusterRuns(line.clusters)) {
+      if (x >= screen.width) break
+      const options: SetTextOptions = {
+        ...(run.hyperlink === undefined ? {} : {hyperlink: run.hyperlink}),
+        ...(noSelect ? {noSelect: true} : {}),
+      }
+      setText(screen, x, y, run.text, run.style, options)
+      x += stringWidth(run.text)
+    }
+  }
+}
+
 function paintElement(element: DOMElement, parentX: number, parentY: number, ctx: PaintContext): void {
   const layout = element.layout
   if (layout === null) return
@@ -280,6 +532,7 @@ function paintElement(element: DOMElement, parentX: number, parentY: number, ctx
     fillRows(ctx.screen, rect, backgroundStyle(style.backgroundColor))
   }
   paintBorder(ctx.screen, element, rect)
+  paintText(ctx.screen, element, rect)
   for (const child of element.children) {
     if (child.nodeName === '#text') continue
     paintElement(child, rect.x, rect.y, ctx)
