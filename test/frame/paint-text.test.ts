@@ -217,6 +217,94 @@ test('C0 controls other than tab and newline are dropped from painted text', () 
   assert.equal(textOf(painted.screen)[0]?.trimEnd(), 'ab')
 })
 
+test('a tab followed by an extend, ZWJ or variation selector paints as one merged cluster', () => {
+  for (const mark of ['\u0301', '\u200d', '\ufe0f']) {
+    const content = `a\t${mark}b`
+    const element = text(content, {layout: {width: 10}})
+    const painted = paint(root(box({}, element)), {width: 10, height: 1})
+    const expected = layoutText(element, 10)
+    assert.deepEqual(expected, [`a${' '.repeat(7)}${mark}b`], JSON.stringify(mark))
+    assert.equal(row(painted, 0).trimEnd(), expected[0], JSON.stringify(mark))
+    assert.equal(cell(painted, 0, 0).text, 'a')
+    assert.equal(cell(painted, 7, 0).text, ` ${mark}`)
+    assert.equal(cell(painted, 8, 0).text, 'b')
+  }
+})
+
+test('tab expansion spaces take the style of the segment owning the tab', () => {
+  const first = createElement('glyph-text')
+  setStyle(first, {layout: {width: 10}})
+  appendChild(first, createText('a\t'))
+  const redB = createElement('glyph-virtual-text')
+  setStyle(redB, {text: {color: RED}})
+  appendChild(redB, createText('b'))
+  appendChild(first, redB)
+  const paintedFirst = paint(root(box({}, first)), {width: 10, height: 1})
+  assert.equal(row(paintedFirst, 0).trimEnd(), `a${' '.repeat(7)}b`)
+  for (let x = 1; x <= 7; x++) assert.deepEqual(cell(paintedFirst, x, 0).style, defaultStyle(), `first x=${x}`)
+  assert.deepEqual(cell(paintedFirst, 8, 0).style, {...defaultStyle(), fg: RED})
+
+  const second = createElement('glyph-text')
+  setStyle(second, {layout: {width: 10}})
+  appendChild(second, createText('a'))
+  const redTab = createElement('glyph-virtual-text')
+  setStyle(redTab, {text: {color: RED}})
+  appendChild(redTab, createText('\tb'))
+  appendChild(second, redTab)
+  const paintedSecond = paint(root(box({}, second)), {width: 10, height: 1})
+  assert.equal(row(paintedSecond, 0).trimEnd(), `a${' '.repeat(7)}b`)
+  assert.deepEqual(cell(paintedSecond, 0, 0).style, defaultStyle())
+  for (let x = 1; x <= 8; x++) {
+    assert.deepEqual(cell(paintedSecond, x, 0).style, {...defaultStyle(), fg: RED}, `second x=${x}`)
+  }
+})
+
+test('CRLF followed by a tab paints the same rows as layoutText in truncate-end and wrap modes', () => {
+  const truncated = text('ab\r\n\tc', {textWrap: 'truncate-end', layout: {width: 9}})
+  const paintedTruncated = paint(root(box({}, truncated)), {width: 9, height: 2})
+  const expectedTruncated = layoutText(truncated, 9)
+  assert.deepEqual(expectedTruncated, ['ab\r', `${' '.repeat(6)}…`])
+  assert.deepEqual(
+    textOf(paintedTruncated.screen).map((line) => line.trimEnd()),
+    expectedTruncated.map((line) => line.trimEnd()),
+  )
+
+  const wrapped = text('ab\r\n\tc', {layout: {width: 4}})
+  const paintedWrapped = paint(root(box({}, wrapped)), {width: 4, height: 2})
+  const expectedWrapped = layoutText(wrapped, 4)
+  assert.deepEqual(expectedWrapped, ['ab\r', 'c'])
+  assert.deepEqual(
+    textOf(paintedWrapped.screen).map((line) => line.trimEnd()),
+    expectedWrapped.map((line) => line.trimEnd()),
+  )
+})
+
+test('a zero-width cluster after a dropped control attaches to the previous cell instead of vanishing', () => {
+  const only = createElement('glyph-text')
+  setStyle(only, {layout: {width: 5}})
+  appendChild(only, createText('e'))
+  const redMark = createElement('glyph-virtual-text')
+  setStyle(redMark, {text: {color: RED}})
+  appendChild(redMark, createText('\u0007\u0301'))
+  appendChild(only, redMark)
+  const paintedOnly = paint(root(box({}, only)), {width: 5, height: 1})
+  assert.equal(cell(paintedOnly, 0, 0).text, 'e\u0301')
+  assert.deepEqual(cell(paintedOnly, 0, 0).style, defaultStyle())
+
+  const followed = createElement('glyph-text')
+  setStyle(followed, {layout: {width: 5}})
+  appendChild(followed, createText('a'))
+  const redRest = createElement('glyph-virtual-text')
+  setStyle(redRest, {text: {color: RED}})
+  appendChild(redRest, createText('\u0007\u0301b'))
+  appendChild(followed, redRest)
+  const paintedFollowed = paint(root(box({}, followed)), {width: 5, height: 1})
+  assert.equal(cell(paintedFollowed, 0, 0).text, 'a\u0301')
+  assert.deepEqual(cell(paintedFollowed, 0, 0).style, defaultStyle())
+  assert.equal(cell(paintedFollowed, 1, 0).text, 'b')
+  assert.deepEqual(cell(paintedFollowed, 1, 0).style, {...defaultStyle(), fg: RED})
+})
+
 function truncationCase(mode: TextWrapMode, width: number, content: string): Painted {
   const element = text(content, {textWrap: mode, layout: {width}})
   return paint(root(box({}, element)), {width, height: 2})

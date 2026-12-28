@@ -22,7 +22,7 @@
 import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
 import {LayoutEdge, type Edges, type Rectangle, type Size} from '../layout/index.ts'
 import {createScreen, markNoSelect, setText, type Screen, type SetTextOptions} from '../screen/index.ts'
-import {stringWidth, type TextWrapMode} from '../text/index.ts'
+import {expandTabs, stringWidth, type TextWrapMode} from '../text/index.ts'
 import {defaultStyle, stylesEqual, type Color, type TextStyle} from '../termio/index.ts'
 import type {Cursor} from './model.ts'
 
@@ -320,10 +320,40 @@ function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle, effec
 }
 
 /**
- * Flatten the segment stream into grapheme clusters, expanding tabs and keeping newlines.
- * Segmentation runs over the concatenated plain text, as in `layoutText`, so a
- * cluster spanning segment boundaries stays whole; it carries the style and
- * hyperlink of the segment owning its first code unit.
+ * Expand tabs exactly as `layoutText` does, recording for every code unit of
+ * the expanded text the code unit it came from in the original plain text.
+ * Every space produced by a tab maps to the tab itself, so a cluster formed
+ * after expansion (such as a space plus a following combining mark) takes the
+ * style of the segment owning that first expanded code unit.
+ */
+function expandedWithSource(plain: string): {readonly expanded: string; readonly source: readonly number[]} {
+  const expanded = expandTabs(plain, TAB_WIDTH)
+  const source: number[] = []
+  let column = 0
+  for (const {segment: text, index} of SEGMENTER.segment(plain)) {
+    if (text === TAB) {
+      const spaces = TAB_WIDTH - (column % TAB_WIDTH)
+      for (let i = 0; i < spaces; i++) source.push(index)
+      column += spaces
+      continue
+    }
+    for (let i = 0; i < text.length; i++) source.push(index + i)
+    // `\r\n` is one grapheme cluster, so any cluster containing `\n` resets the column.
+    column = text.includes(NEWLINE) ? 0 : column + stringWidth(text)
+  }
+  if (source.length !== expanded.length) {
+    throw new Error('paint: tab expansion length does not match the expanded text')
+  }
+  return {expanded, source}
+}
+
+/**
+ * Flatten the segment stream into grapheme clusters, keeping newlines.
+ * Segmentation runs over the tab-expanded text, exactly as in `layoutText`,
+ * so the stream matches the layout lines cluster-for-cluster even when tab
+ * expansion merges a following combining sequence into the last space; each
+ * cluster carries the style and hyperlink of the segment owning its first
+ * code unit in the original plain text.
  */
 function streamClusters(element: DOMElement): StreamCluster[] {
   const segments = textSegments(element)
@@ -334,13 +364,17 @@ function streamClusters(element: DOMElement): StreamCluster[] {
     boundaries.push({start: offset, end: offset + segment.text.length, style: segment.style, hyperlink: segment.hyperlink})
     offset += segment.text.length
   }
+  const {expanded, source} = expandedWithSource(plain)
   const clusters: StreamCluster[] = []
-  let column = 0
   let boundaryIndex = 0
-  for (const {segment: text, index} of SEGMENTER.segment(plain)) {
+  for (const {segment: text, index} of SEGMENTER.segment(expanded)) {
+    const sourceIndex = source[index]
+    if (sourceIndex === undefined) {
+      throw new Error(`paint: grapheme cluster at index ${index} has no source segment`)
+    }
     while (boundaryIndex < boundaries.length) {
       const boundary = boundaries[boundaryIndex]
-      if (boundary === undefined || index < boundary.end) break
+      if (boundary === undefined || sourceIndex < boundary.end) break
       boundaryIndex++
     }
     const boundary = boundaries[boundaryIndex]
@@ -352,21 +386,11 @@ function streamClusters(element: DOMElement): StreamCluster[] {
     // `\r\n` is one grapheme cluster, so any cluster containing `\n` is a newline.
     if (text.includes(NEWLINE)) {
       clusters.push({text: NEWLINE, style, hyperlink, isNewline: true})
-      column = 0
-      continue
-    }
-    if (text === TAB) {
-      const spaces = TAB_WIDTH - (column % TAB_WIDTH)
-      for (let i = 0; i < spaces; i++) {
-        clusters.push({text: SPACE, style, hyperlink, isNewline: false})
-      }
-      column += spaces
       continue
     }
     // Remaining controls (lone `\r`, C0, DEL, C1) are zero width and `setText` rejects them.
     if (isControlCluster(text)) continue
     clusters.push({text, style, hyperlink, isNewline: false})
-    column += stringWidth(text)
   }
   return clusters
 }
@@ -526,15 +550,22 @@ function mappedLines(element: DOMElement, contentWidth: number, clusters: readon
   return mapSequential(lines, clusters)
 }
 
-/** Consecutive clusters with the same style and hyperlink are written in one `setText` call. */
+/**
+ * Consecutive clusters with the same style and hyperlink are written in one
+ * `setText` call. A zero-width cluster never starts a run: `setText` attaches
+ * zero-width text only to a cell it wrote, so a leading zero-width cluster of
+ * a new run joins the previous run and lands on the previous cell. This arises
+ * only when a dropped control broke grapheme segmentation, leaving the
+ * combining sequence with no base of its own.
+ */
 function clusterRuns(clusters: readonly PaintedCluster[]): PaintedCluster[] {
   const runs: PaintedCluster[] = []
   for (const cluster of clusters) {
     const last = runs[runs.length - 1]
     if (
       last !== undefined &&
-      stylesEqual(last.style, cluster.style) &&
-      last.hyperlink === cluster.hyperlink
+      ((stylesEqual(last.style, cluster.style) && last.hyperlink === cluster.hyperlink) ||
+        stringWidth(cluster.text) === 0)
     ) {
       runs[runs.length - 1] = {text: last.text + cluster.text, style: last.style, hyperlink: last.hyperlink}
     } else {
