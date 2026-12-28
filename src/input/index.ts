@@ -1,5 +1,6 @@
 /**
- * Public surface of the input layer: bytes -> normalized input events.
+ * Public surface of the input layer: bytes -> normalized input events, plus
+ * event dispatch, focus, hit testing and selection.
  *
  * Everything outside this layer imports from this file only.
  */
@@ -15,3 +16,22 @@ export type {
   TerminalResponse,
 } from './types.ts'
 export {createInputParser} from './parser.ts'
+
+export {
+  ClickEvent,
+  DispatchEvent,
+  FocusEvent,
+  InputPasteEvent,
+  KeyboardEvent,
+  type EventPhase,
+} from './event-types.ts'
+export type {HandlerLookup, InputHandlers} from './handlers.ts'
+export {
+  collectTabbable,
+  createFocusManager,
+  isAttached,
+  MAX_FOCUS_STACK,
+  type FocusEventDispatch,
+  type FocusManager,
+  type FocusManagerOptions,
+} from './focus.ts'
