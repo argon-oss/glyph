@@ -6,7 +6,9 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {defaultStyle} from '../../src/termio/index.ts'
 import {createScreen, setText, type Screen} from '../../src/screen/index.ts'
-import {planFrame, type Frame} from '../../src/frame/index.ts'
+import {planFrame, serializeFrame, type Frame} from '../../src/frame/index.ts'
+
+const ESC = '\u001B'
 
 function nextFrame(screen: Screen, viewport = {width: 10, height: 3}, cursor: Frame['cursor'] = {x: 0, y: 0, visible: true}): Omit<Frame, 'clear'> {
   return {screen, viewport, cursor}
@@ -74,6 +76,37 @@ test('a wide cluster at the right edge is dropped whole, never split', () => {
   assert.deepEqual(textPatches(plan.patches), [
     {type: 'text', x: 0, y: 0, text: 'abc', style: defaultStyle(), hyperlink: undefined},
   ])
+})
+
+test('the planned cursor is clamped into the viewport in frame and patch', () => {
+  const screen = createScreen(2, 1)
+  const left = planFrame(undefined, nextFrame(screen, {width: 4, height: 2}, {x: -1, y: 0, visible: true}))
+  assert.deepEqual(left.frame.cursor, {x: 0, y: 0, visible: true})
+  assert.deepEqual(left.patches.at(-1), {type: 'cursor', x: 0, y: 0, visible: true})
+  const below = planFrame(undefined, nextFrame(screen, {width: 4, height: 2}, {x: 0, y: 4, visible: true}))
+  assert.deepEqual(below.frame.cursor, {x: 0, y: 1, visible: true})
+  assert.deepEqual(below.patches.at(-1), {type: 'cursor', x: 0, y: 1, visible: true})
+  const right = planFrame(undefined, nextFrame(screen, {width: 2, height: 2}, {x: 5, y: 0, visible: true}))
+  assert.deepEqual(right.frame.cursor, {x: 1, y: 0, visible: true})
+  assert.deepEqual(right.patches.at(-1), {type: 'cursor', x: 1, y: 0, visible: true})
+})
+
+test('a 0x0 viewport plans a hidden cursor and no text patches', () => {
+  const screen = createScreen(2, 1)
+  setText(screen, 0, 0, 'ab', defaultStyle())
+  const plan = planFrame(undefined, nextFrame(screen, {width: 0, height: 0}, {x: 3, y: 2, visible: true}))
+  assert.deepEqual(plan.frame.cursor, {x: 0, y: 0, visible: false})
+  assert.deepEqual(textPatches(plan.patches), [])
+  assert.deepEqual(plan.patches.at(-1), {type: 'cursor', x: 0, y: 0, visible: false})
+})
+
+test('a visible cursor far outside serializes within the viewport bounds', () => {
+  const screen = createScreen(2, 1)
+  setText(screen, 0, 0, 'ab', defaultStyle())
+  const plan = planFrame(undefined, nextFrame(screen, {width: 4, height: 2}, {x: 99, y: 99, visible: true}))
+  const out = serializeFrame(plan.frame, plan.patches)
+  assert.ok(out.includes(`${ESC}[2;4H`), out)
+  assert.ok(!out.includes('[100;100H'), out)
 })
 
 test('a run cut mid-way keeps the fitting narrow clusters before the wide one', () => {

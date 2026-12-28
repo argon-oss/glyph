@@ -16,14 +16,20 @@
  *   a patch crossing the right edge is cut at a grapheme-cluster boundary
  *   (a wide cluster that does not fit is dropped whole, never split) and
  *   dropped entirely when nothing remains.
+ * - The cursor is normalized to the viewport here, and the normalized
+ *   value is what lands in both `frame.cursor` and any `cursor` patch, so
+ *   serialization never emits a position outside the terminal: with a
+ *   non-positive viewport dimension the cursor is hidden at the origin,
+ *   otherwise x/y are clamped into the viewport and visibility is kept.
  * - A `cursor` patch is emitted only when there is no previous frame or
- *   the cursor actually changed (x, y or visible).
+ *   the normalized cursor differs from `prev.cursor` as given (x, y or
+ *   visible).
  */
 
 import {diff} from '../screen/index.ts'
 import type {Patch} from '../screen/index.ts'
 import {stringWidth} from '../text/index.ts'
-import type {ClearReason, Frame} from './model.ts'
+import type {ClearReason, Cursor, Frame} from './model.ts'
 import {shouldClearScreen} from './model.ts'
 
 const SEGMENTER = new Intl.Segmenter('en', {granularity: 'grapheme'})
@@ -50,12 +56,24 @@ function cutToColumns(text: string, columns: number): string {
   return cut
 }
 
+/** Normalize a cursor into the viewport; a non-positive viewport hides it. */
+function normalizeCursor(cursor: Cursor, viewport: Frame['viewport']): Cursor {
+  if (viewport.width <= 0 || viewport.height <= 0) return {x: 0, y: 0, visible: false}
+  return {
+    x: Math.min(Math.max(0, cursor.x), viewport.width - 1),
+    y: Math.min(Math.max(0, cursor.y), viewport.height - 1),
+    visible: cursor.visible,
+  }
+}
+
 /** Clip one text patch to the viewport; `null` when nothing remains inside. */
 function clipTextPatch(
   patch: Extract<Patch, {type: 'text'}>,
   viewport: Frame['viewport'],
 ): Extract<Patch, {type: 'text'}> | null {
-  if (patch.y < 0 || patch.y >= viewport.height || patch.x >= viewport.width) return null
+  // `x < 0` never comes out of today's diff; skipped defensively so a
+  // patch can never address a cell left of the terminal.
+  if (patch.x < 0 || patch.y < 0 || patch.y >= viewport.height || patch.x >= viewport.width) return null
   if (patch.x + stringWidth(patch.text) <= viewport.width) return patch
   const text = cutToColumns(patch.text, viewport.width - patch.x)
   if (text === '') return null
@@ -65,7 +83,8 @@ function clipTextPatch(
 /** Decide the clear, diff against the previous frame, and place the clear and cursor patches. */
 export function planFrame(prev: Frame | undefined, next: Omit<Frame, 'clear'>): FramePlan {
   const clearReason: ClearReason | null = shouldClearScreen(prev, next)
-  const frame: Frame = {...next, clear: clearReason}
+  const cursor = normalizeCursor(next.cursor, next.viewport)
+  const frame: Frame = {...next, cursor, clear: clearReason}
   const patches: Patch[] = []
   if (clearReason !== null) patches.push({type: 'clear', reason: clearReason})
   const base = clearReason !== null || prev === undefined ? undefined : prev.screen
@@ -79,11 +98,11 @@ export function planFrame(prev: Frame | undefined, next: Omit<Frame, 'clear'>): 
   }
   if (
     prev === undefined ||
-    prev.cursor.x !== next.cursor.x ||
-    prev.cursor.y !== next.cursor.y ||
-    prev.cursor.visible !== next.cursor.visible
+    prev.cursor.x !== cursor.x ||
+    prev.cursor.y !== cursor.y ||
+    prev.cursor.visible !== cursor.visible
   ) {
-    patches.push({type: 'cursor', x: next.cursor.x, y: next.cursor.y, visible: next.cursor.visible})
+    patches.push({type: 'cursor', x: cursor.x, y: cursor.y, visible: cursor.visible})
   }
   return {frame, patches}
 }
