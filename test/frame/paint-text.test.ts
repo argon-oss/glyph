@@ -291,14 +291,58 @@ test('truncation with wide clusters and a width of 1 matches layoutText without 
   assert.equal(cell(narrow, 0, 0).width, 1)
 })
 
-test('a text element whose content box is zero wide still paints layoutText(element, 0)', () => {
-  const element = text('ab\ncd', {textWrap: 'truncate-end', layout: {width: 2}, border: 'single'})
+test('a text element whose content box is zero wide paints no text and leaves the border intact', () => {
+  const element = text('ab', {layout: {width: 2}, border: 'single'})
   const painted = paint(root(box({}, element)), {width: 4, height: 4})
-  // layoutText for a non-positive width splits lines without wrapping or truncating.
-  assert.deepEqual(layoutText(element, 0), ['ab', 'cd'])
-  assert.equal(painted.rects.get(element)?.height, 4)
-  assert.equal(cell(painted, 1, 1).text, 'a')
-  assert.equal(cell(painted, 1, 2).text, 'c')
+  assert.equal(painted.rects.get(element)?.height, 3)
+  assert.equal(row(painted, 0), '┌┐  ')
+  assert.equal(row(painted, 1), '││  ')
+  assert.equal(row(painted, 2), '└┘  ')
+})
+
+test('painted lines are clipped to the content box height', () => {
+  const element = text('aa bb cc', {layout: {width: 2, height: 1}})
+  const painted = paint(root(box({}, element)), {width: 4, height: 3})
+  assert.equal(row(painted, 0), 'aa  ')
+  assert.equal(row(painted, 1), '    ')
+  assert.equal(row(painted, 2), '    ')
+})
+
+test('a wide cluster that would cross the content right edge ends the line unpainted', () => {
+  const element = text('你', {layout: {width: 1}})
+  const painted = paint(root(box({}, element)), {width: 2, height: 1})
+  assert.equal(row(painted, 0), '  ')
+})
+
+test('text glyphs inherit the element background instead of resetting it to default', () => {
+  const element = text('ab', {backgroundColor: GREEN, layout: {width: 4}})
+  const painted = paint(root(box({layout: {alignItems: 'flex-start'}}, element)), {width: 4, height: 1})
+  for (let x = 0; x < 4; x++) assert.deepEqual(cell(painted, x, 0).style.bg, GREEN, `x=${x}`)
+})
+
+test('text glyphs inherit an ancestor box background when the segment has none', () => {
+  const element = text('ab', {layout: {width: 4}})
+  const painted = paint(root(box({backgroundColor: RED}, element)), {width: 6, height: 1})
+  assert.deepEqual(cell(painted, 0, 0).style.bg, RED)
+  assert.deepEqual(cell(painted, 1, 0).style.bg, RED)
+})
+
+test('a segment background wins over the inherited box background', () => {
+  const element = text('ab', {text: {backgroundColor: BLUE}, layout: {width: 4}})
+  const painted = paint(root(box({backgroundColor: GREEN}, element)), {width: 6, height: 1})
+  assert.deepEqual(cell(painted, 0, 0).style.bg, BLUE)
+  assert.deepEqual(cell(painted, 1, 0).style.bg, BLUE)
+})
+
+test('truncate at width 1 after a newline paints only the ellipsis on row 0', () => {
+  const element = text('\nabcdef', {textWrap: 'truncate-end', layout: {width: 1}})
+  const painted = paint(root(box({}, element)), {width: 2, height: 2})
+  assert.equal(cell(painted, 0, 0).text, '…')
+  assert.equal(cell(painted, 0, 1).text, ' ')
+  const wide = text('\nabcdef', {textWrap: 'truncate-end', layout: {width: 2}})
+  const paintedWide = paint(root(box({}, wide)), {width: 2, height: 2})
+  assert.equal(row(paintedWide, 0), '  ')
+  assert.equal(row(paintedWide, 1), 'a…')
 })
 
 test('noSelect on a text element marks the painted text cells', () => {

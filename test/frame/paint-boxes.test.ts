@@ -221,6 +221,52 @@ test('borderText wider than the box clamps without a gap and never overwrites a 
   assert.equal(cell(paintedWide, 5, 0).text, '┐')
 })
 
+test('a fractional borderText offset is floored before painting', () => {
+  const boxElement = box({
+    border: 'single',
+    borderText: {text: 'ab', offset: 0.5, align: 'start'},
+    layout: {width: 10, height: 3, position: 'absolute', top: 0, left: 0},
+  })
+  const painted = paint(root(boxElement), {width: 10, height: 3})
+  assert.equal(row(painted, 0), '┌ab──────┐')
+})
+
+test('a 1-wide box with only the right side enabled draws the right glyphs', () => {
+  const rightOnly = box({
+    border: 'single',
+    borderSides: {left: false},
+    layout: {width: 1, height: 3, position: 'absolute', top: 0, left: 0},
+  })
+  assert.deepEqual([0, 1, 2].map((y) => row(paint(root(rightOnly), {width: 1, height: 3}), y)), ['┐', '│', '┘'])
+  const both = box({border: 'single', layout: {width: 1, height: 3, position: 'absolute', top: 0, left: 0}})
+  assert.deepEqual([0, 1, 2].map((y) => row(paint(root(both), {width: 1, height: 3}), y)), ['┌', '│', '└'])
+  const leftOnly = box({
+    border: 'single',
+    borderSides: {right: false},
+    layout: {width: 1, height: 3, position: 'absolute', top: 0, left: 0},
+  })
+  assert.deepEqual([0, 1, 2].map((y) => row(paint(root(leftOnly), {width: 1, height: 3}), y)), ['┌', '│', '└'])
+})
+
+test('border glyphs carry the effective background, inherited from an ancestor box', () => {
+  const own = box({
+    border: 'single',
+    backgroundColor: RED,
+    layout: {width: 4, height: 3, position: 'absolute', top: 0, left: 0},
+  })
+  const paintedOwn = paint(root(own), {width: 4, height: 3})
+  assert.deepEqual(cell(paintedOwn, 0, 0).style.bg, RED)
+  assert.deepEqual(cell(paintedOwn, 3, 1).style.bg, RED)
+  const inner = box({
+    border: 'single',
+    layout: {width: 4, height: 3, position: 'absolute', top: 0, left: 0},
+  })
+  const painted = paint(root(box({backgroundColor: RED}, inner)), {width: 4, height: 3})
+  assert.deepEqual(cell(painted, 0, 0).style.bg, RED)
+  assert.deepEqual(cell(painted, 0, 1).style.bg, RED)
+  assert.deepEqual(cell(painted, 3, 2).style.bg, RED)
+})
+
 test('a border box smaller than its ring paints only what fits without throwing', () => {
   const tall = box({border: 'single', layout: {width: 3, height: 1, position: 'absolute', top: 0, left: 0}})
   assert.equal(row(paint(root(tall), {width: 3, height: 1}), 0), '┌─┐')

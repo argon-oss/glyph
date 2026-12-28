@@ -11,10 +11,12 @@
  * - Painting follows document order: a box fills its background, draws its
  *   border, paints its text, paints its children, then marks selection
  *   metadata, so later siblings overpaint earlier ones.
- * - Text lines are exactly `layoutText(element, contentWidth)`; every painted
- *   cluster carries the merged `TextStyle` and hyperlink of the segment it
- *   came from, and an ellipsis inserted by a truncate mode takes the style of
- *   the adjacent kept cluster.
+ * - Text lines are exactly `layoutText(element, contentWidth)`, clipped to
+ *   the content box; every painted cluster carries the merged `TextStyle`
+ *   and hyperlink of the segment it came from, and an ellipsis inserted by a
+ *   truncate mode takes the style of the adjacent kept cluster. A cluster
+ *   whose segment background is default takes the effective box background
+ *   inherited from its ancestors.
  */
 
 import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
@@ -113,7 +115,7 @@ export function paint(root: DOMElement, viewport: Size, cursor?: Cursor): Painte
   layout.calculateLayout(viewport.width, viewport.height)
   const screen = createScreen(viewport.width, viewport.height)
   const rects = new Map<DOMElement, Rectangle>()
-  paintElement(root, 0, 0, {screen, rects})
+  paintElement(root, 0, 0, {screen, rects}, undefined)
   return {
     screen,
     cursor: cursor ?? {x: 0, y: 0, visible: false},
@@ -166,18 +168,18 @@ function activeSides(style: ElementStyle, border: Edges): Record<BorderSide, boo
   }
 }
 
-function sideTextStyle(style: ElementStyle, side: BorderSide): TextStyle {
+function sideTextStyle(style: ElementStyle, side: BorderSide, effectiveBackground: Color | undefined): TextStyle {
   const base = defaultStyle()
   return {
     ...base,
     fg: style.borderColors?.[side] ?? style.borderColor ?? base.fg,
-    bg: style.backgroundColor ?? base.bg,
+    bg: effectiveBackground ?? base.bg,
     dim: style.borderDim === true,
   }
 }
 
-function borderTextStyle(borderText: BorderText, style: ElementStyle, side: BorderSide): TextStyle {
-  const sideStyle = sideTextStyle(style, side)
+function borderTextStyle(borderText: BorderText, style: ElementStyle, side: BorderSide, effectiveBackground: Color | undefined): TextStyle {
+  const sideStyle = sideTextStyle(style, side, effectiveBackground)
   return {
     ...sideStyle,
     fg: borderText.color ?? sideStyle.fg,
@@ -254,6 +256,7 @@ function paintBorderText(
   style: ElementStyle,
   sides: Record<BorderSide, boolean>,
   borderText: BorderText,
+  effectiveBackground: Color | undefined,
 ): void {
   const position = borderText.position ?? 'top'
   const insetLeft = sides.left ? 1 : 0
@@ -264,7 +267,7 @@ function paintBorderText(
   const cleaned = stripControls(borderText.text)
   const textWidth = stringWidth(cleaned)
   const align = borderText.align ?? 'center'
-  const offset = borderText.offset ?? 0
+  const offset = Math.floor(borderText.offset ?? 0)
   const text = textWidth > innerWidth ? cutToColumns(cleaned, innerWidth) : cleaned
   if (text === '') return
   let start: number
@@ -278,10 +281,10 @@ function paintBorderText(
         : Math.floor((innerWidth - textWidth) / 2)
     start = Math.max(0, Math.min(raw, innerWidth - textWidth))
   }
-  setText(screen, lineStart + start, row, text, borderTextStyle(borderText, style, position))
+  setText(screen, lineStart + start, row, text, borderTextStyle(borderText, style, position, effectiveBackground))
 }
 
-function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle): void {
+function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle, effectiveBackground: Color | undefined): void {
   const style = element.style
   if (style.border === undefined) return
   if (rect.width <= 0 || rect.height <= 0) return
@@ -291,7 +294,7 @@ function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle): void
   const bottomRow = sides.bottom ? rect.y + rect.height - 1 : undefined
   const hasBottomLine = bottomRow !== undefined && bottomRow !== topRow
   if (topRow !== undefined) {
-    setText(screen, rect.x, topRow, horizontalLine(rect.width, glyphs, sides, 'top'), sideTextStyle(style, 'top'))
+    setText(screen, rect.x, topRow, horizontalLine(rect.width, glyphs, sides, 'top'), sideTextStyle(style, 'top', effectiveBackground))
   }
   if (hasBottomLine && bottomRow !== undefined) {
     setText(
@@ -299,21 +302,21 @@ function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle): void
       rect.x,
       bottomRow,
       horizontalLine(rect.width, glyphs, sides, 'bottom'),
-      sideTextStyle(style, 'bottom'),
+      sideTextStyle(style, 'bottom', effectiveBackground),
     )
   }
   const rightX = rect.x + rect.width - 1
   const firstMiddle = sides.top ? rect.y + 1 : rect.y
   const lastMiddle = sides.bottom ? rect.y + rect.height - 1 : rect.y + rect.height
   for (let row = firstMiddle; row < lastMiddle; row++) {
-    if (sides.left) setText(screen, rect.x, row, glyphs.left, sideTextStyle(style, 'left'))
-    if (sides.right && rightX !== rect.x) setText(screen, rightX, row, glyphs.right, sideTextStyle(style, 'right'))
+    if (sides.left) setText(screen, rect.x, row, glyphs.left, sideTextStyle(style, 'left', effectiveBackground))
+    if (sides.right && (rightX !== rect.x || !sides.left)) setText(screen, rightX, row, glyphs.right, sideTextStyle(style, 'right', effectiveBackground))
   }
   const borderText = style.borderText
   if (borderText === undefined) return
   const position = borderText.position ?? 'top'
   const painted = position === 'top' ? topRow !== undefined : hasBottomLine
-  if (painted) paintBorderText(screen, rect, style, sides, borderText)
+  if (painted) paintBorderText(screen, rect, style, sides, borderText, effectiveBackground)
 }
 
 /**
@@ -486,6 +489,9 @@ function mapTruncated(
   clusters: readonly StreamCluster[],
 ): MappedLine[] {
   const first = clusters.find((cluster) => !cluster.isNewline)
+  // `wrapText` returns only the ellipsis at width 1; riding newlines would
+  // push it onto a later line, so width 1 is exactly that one cluster.
+  if (width <= 1) return splitPainted([ellipsisCluster(undefined, first)])
   switch (mode) {
     case 'truncate':
     case 'truncate-end': {
@@ -538,21 +544,46 @@ function clusterRuns(clusters: readonly PaintedCluster[]): PaintedCluster[] {
   return runs
 }
 
-function paintText(screen: Screen, element: DOMElement, rect: Rectangle): void {
+/** A default segment background inherits the effective box background. */
+function withEffectiveBackground(cluster: PaintedCluster, effectiveBackground: Color | undefined): PaintedCluster {
+  if (effectiveBackground === undefined || cluster.style.bg.type !== 'default') return cluster
+  return {...cluster, style: {...cluster.style, bg: effectiveBackground}}
+}
+
+function paintText(screen: Screen, element: DOMElement, rect: Rectangle, effectiveBackground: Color | undefined): void {
   if (element.nodeName !== 'glyph-text') return
   const border = computedBorder(element)
   const padding = computedPadding(element)
   const contentX = rect.x + border.left + padding.left
   const contentY = rect.y + border.top + padding.top
   const contentWidth = rect.width - border.left - border.right - padding.left - padding.right
+  const contentHeight = rect.height - border.top - border.bottom - padding.top - padding.bottom
+  if (contentWidth <= 0 || contentHeight <= 0) return
+  const contentRight = contentX + contentWidth
+  const contentBottom = contentY + contentHeight
   const noSelect = element.style.noSelect === true
   const lines = mappedLines(element, contentWidth, streamClusters(element))
   for (let row = 0; row < lines.length; row++) {
     const line = lines[row]
     if (line === undefined) continue
     const y = contentY + row
+    if (y >= contentBottom) break
+    // Clip at the cluster level before merging runs, so a run cut mid-way
+    // never writes past the right edge and no partial wide pair is written.
+    const kept: PaintedCluster[] = []
+    let clipX = contentX
+    for (const cluster of line.clusters) {
+      const width = stringWidth(cluster.text)
+      if (width === 0) {
+        if (clipX >= contentX && clipX <= contentRight) kept.push(withEffectiveBackground(cluster, effectiveBackground))
+        continue
+      }
+      if (clipX + width > contentRight) break
+      kept.push(withEffectiveBackground(cluster, effectiveBackground))
+      clipX += width
+    }
     let x = contentX
-    for (const run of clusterRuns(line.clusters)) {
+    for (const run of clusterRuns(kept)) {
       if (x >= screen.width) break
       const options: SetTextOptions = {
         ...(run.hyperlink === undefined ? {} : {hyperlink: run.hyperlink}),
@@ -564,7 +595,7 @@ function paintText(screen: Screen, element: DOMElement, rect: Rectangle): void {
   }
 }
 
-function paintElement(element: DOMElement, parentX: number, parentY: number, ctx: PaintContext): void {
+function paintElement(element: DOMElement, parentX: number, parentY: number, ctx: PaintContext, inheritedBackground: Color | undefined): void {
   const layout = element.layout
   if (layout === null) return
   if (layout.getDisplay() === 'none') return
@@ -576,14 +607,15 @@ function paintElement(element: DOMElement, parentX: number, parentY: number, ctx
   }
   ctx.rects.set(element, rect)
   const style = element.style
+  const effectiveBackground = style.backgroundColor ?? inheritedBackground
   if (style.backgroundColor !== undefined) {
     fillRows(ctx.screen, rect, backgroundStyle(style.backgroundColor))
   }
-  paintBorder(ctx.screen, element, rect)
-  paintText(ctx.screen, element, rect)
+  paintBorder(ctx.screen, element, rect, effectiveBackground)
+  paintText(ctx.screen, element, rect, effectiveBackground)
   for (const child of element.children) {
     if (child.nodeName === '#text') continue
-    paintElement(child, rect.x, rect.y, ctx)
+    paintElement(child, rect.x, rect.y, ctx, effectiveBackground)
   }
   const noSelect = style.noSelect
   if (noSelect === true || noSelect === 'from-left-edge') {
