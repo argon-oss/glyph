@@ -4,7 +4,8 @@
  * Invariants:
  * - A tab advances to the next stop column; tab stops repeat every `width`
  *   columns, counting from column 0 at the start of the string and after
- *   every newline.
+ *   every newline. A CRLF pair counts as a newline: grapheme segmentation
+ *   yields it as one cluster, so any cluster containing `\n` resets the column.
  * - Expansion is measured in terminal cells, so a tab after wide characters
  *   lands on the same stop as a tab after the same number of narrow cells.
  * - Input without a tab is returned unchanged.
@@ -38,7 +39,7 @@ export function expandTabs(text: string, width: number = DEFAULT_TAB_WIDTH): str
       const spaces = width - (column % width)
       result += ' '.repeat(spaces)
       column += spaces
-    } else if (cluster === NEWLINE) {
+    } else if (cluster.includes(NEWLINE)) {
       result += cluster
       column = 0
     } else {

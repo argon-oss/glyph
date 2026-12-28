@@ -26,6 +26,11 @@ test('expandTabs: a newline resets the column to zero', () => {
   assert.equal(expandTabs('abc\n\tx'), `abc\n${' '.repeat(8)}x`)
 })
 
+test('expandTabs: a CRLF pair counts as a newline and resets the column', () => {
+  assert.equal(expandTabs('ab\r\n\tc'), 'ab\r\n' + ' '.repeat(8) + 'c')
+  assert.equal(expandTabs('ab\r\n\tc', 4), 'ab\r\n' + ' '.repeat(4) + 'c')
+})
+
 test('expandTabs: an explicit width sets the stop interval', () => {
   assert.equal(expandTabs('ab\tc', 4), 'ab  c')
   assert.equal(expandTabs('abcd\tc', 4), 'abcd    c')
