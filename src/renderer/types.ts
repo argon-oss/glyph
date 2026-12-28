@@ -18,6 +18,10 @@ export type HostElementType = 'glyph-root' | 'glyph-box' | 'glyph-text' | 'glyph
  * - `href`: link target, string only (`glyph-link`).
  * - `tabIndex`: focus order number.
  * - `autoFocus`: stored as an attribute when `true`.
+ * - `ref`: a callback ref (called with the DOM element on mount and `null`
+ *   on removal or unmount) or an object ref (`{current}` set the same way).
+ *   React attaches it to the DOM element returned by `getPublicInstance`;
+ *   it is never written as an attribute.
  * - `children`: managed by React, ignored here.
  * Any other prop is a caller error and throws.
  */

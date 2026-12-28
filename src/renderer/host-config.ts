@@ -217,6 +217,10 @@ function createHostConfig(
     afterActiveInstanceBlur: () => undefined,
     prepareScopeUpdate: () => undefined,
     getInstanceFromScope: () => null,
+    // Refs need no host-side cleanup here: the reconciler attaches and
+    // detaches them itself against `getPublicInstance` — a callback ref is
+    // called with the element on mount and with null on removal or unmount,
+    // and an object ref's `current` is set and nulled the same way.
     detachDeletedInstance: () => undefined,
 
     // -- Mutation -------------------------------------------------------------
