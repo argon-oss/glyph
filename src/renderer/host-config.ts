@@ -35,14 +35,14 @@ import {applyProps, effectiveStyle, updateProps} from './props.ts'
 import type {GlyphRoot, HostElementType, HostProps, RendererCallbacks} from './types.ts'
 
 /** Suspensey-commit state: glyph host instances are ready at once, so nothing is ever recorded. */
-export type SuspendedCommitState = {readonly suspended: readonly DOMElement[]}
+type SuspendedCommitState = {readonly suspended: readonly DOMElement[]}
 
 /** Opaque handle to the React fiber root; never inspected by the renderer. */
-export type RootHandle = object
+type RootHandle = object
 
 type TimeoutHandle = ReturnType<typeof setTimeout>
 
-export type Reconciler = ReactReconciler.Reconciler<
+type Reconciler = ReactReconciler.Reconciler<
   DOMElement,
   DOMElement,
   TextNode,
@@ -117,7 +117,7 @@ function createContainer(
   return Reflect.apply(reconciler.createContainer, reconciler, args)
 }
 
-export function createHostConfig(
+function createHostConfig(
   callbacks: RendererCallbacks,
   state: RendererState,
 ): ReactReconciler.HostConfig<
@@ -149,6 +149,8 @@ export function createHostConfig(
     rendererVersion: '0.0.0',
     rendererPackageName: 'glyph',
     extraDevToolsConfig: null,
+    // React binds its own console replays through this; glyph installs its
+    // own error callbacks, so the binding only has to preserve the arguments.
     bindToConsole(methodName, args, badgeName) {
       const write = consoleFor(methodName)
       return () => {
@@ -341,7 +343,6 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
     unmount(): void {
       reconciler.updateContainerSync(null, handle, null, null)
       flush()
-      reconciler.flushPassiveEffects()
     },
     flushSync: flush,
     discreteUpdates(fn: () => void): void {
