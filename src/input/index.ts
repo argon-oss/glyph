@@ -35,3 +35,4 @@ export {
   type FocusManager,
   type FocusManagerOptions,
 } from './focus.ts'
+export {hitTest, rectContains} from './hit-test.ts'
