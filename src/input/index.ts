@@ -54,3 +54,11 @@ export {
   type SelectionSpan,
   type SelectionState,
 } from './selection.ts'
+export {
+  createDispatcher,
+  keyOf,
+  type DispatcherOptions,
+  type DispatchResult,
+  type DispatchStatus,
+  type InputDispatcher,
+} from './dispatcher.ts'
