@@ -564,6 +564,68 @@ test('dispatcher: hover move diffs enter/leave over the ancestors with handlers,
   assert.deepEqual(log, [])
 })
 
+test('dispatcher: jumping from outside into a nested child enters outermost-first and leaves deepest-first', () => {
+  const inner = box()
+  const outer = box(inner)
+  const app = root(outer)
+  const log: string[] = []
+  const map = new Map<DOMElement, InputHandlers>([
+    [outer, {onMouseEnter: () => log.push('outer:enter'), onMouseLeave: () => log.push('outer:leave')}],
+    [inner, {onMouseEnter: () => log.push('inner:enter'), onMouseLeave: () => log.push('inner:leave')}],
+  ])
+  const dispatcher = createDispatcher(app, {
+    rects: rects(
+      [app, rect(0, 0, 30, 10)],
+      [outer, rect(0, 0, 10, 5)],
+      [inner, rect(2, 1, 4, 3)],
+    ),
+    handlers: handlersOf(map),
+  })
+  // One move from outside straight into the inner child.
+  dispatcher.handle(mouse('move', 'none', 3, 2))
+  assert.deepEqual(log, ['outer:enter', 'inner:enter'])
+  log.length = 0
+  dispatcher.handle(mouse('move', 'none', 12, 8))
+  assert.deepEqual(log, ['inner:leave', 'outer:leave'])
+})
+
+test('dispatcher: a throwing hover handler keeps the previous hover state so a later move retries', () => {
+  const inner = box()
+  const app = root(inner)
+  let fail = true
+  let enters = 0
+  let leaves = 0
+  const map = new Map<DOMElement, InputHandlers>([
+    [
+      inner,
+      {
+        onMouseEnter: () => {
+          enters++
+          if (fail) throw new Error('enter failed')
+        },
+        onMouseLeave: () => {
+          leaves++
+        },
+      },
+    ],
+  ])
+  const dispatcher = createDispatcher(app, {
+    rects: rects([app, rect(0, 0, 20, 10)], [inner, rect(0, 0, 5, 5)]),
+    handlers: handlersOf(map),
+  })
+  assert.throws(() => dispatcher.handle(mouse('move', 'none', 1, 1)), /enter failed/)
+  assert.equal(enters, 1)
+  // The failed enter was not recorded as hovered: the same move retries it.
+  fail = false
+  dispatcher.handle(mouse('move', 'none', 1, 1))
+  assert.equal(enters, 2)
+  // Now the hover is recorded, so staying put does not re-enter.
+  dispatcher.handle(mouse('move', 'none', 1, 1))
+  assert.equal(enters, 2)
+  dispatcher.handle(mouse('move', 'none', 10, 2))
+  assert.equal(leaves, 1)
+})
+
 test('dispatcher: hover on a detached node does not fire leave', () => {
   const target = box()
   const app = root(target)

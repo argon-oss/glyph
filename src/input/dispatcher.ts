@@ -20,8 +20,12 @@
  *   is focused first, then a `ClickEvent` bubbles from the hit element with
  *   per-node local coordinates. A left press on a hit starts a selection,
  *   drags update its focus, and a release finishes it.
- * - Pointer moves diff the hovered-ancestor set and call `onMouseEnter` /
- *   `onMouseLeave`; those do not bubble.
+ * - Pointer moves diff the hovered-ancestor chain and call `onMouseEnter` /
+ *   `onMouseLeave`; those do not bubble. Leave fires deepest (closest to the
+ *   pointer) first and enter fires outermost first, both taken from the
+ *   stored chain rather than set iteration order. The hovered chain is
+ *   replaced only after every leave/enter callback succeeds, so a throwing
+ *   handler leaves the previous hover state and a later move retries.
  * - Terminal responses are not dispatched; they are reported as `'response'`.
  *   Wheel events and non-left mouse buttons are reported as `'ignored'`.
  */
@@ -184,7 +188,9 @@ export function createDispatcher(root: DOMElement, options?: DispatcherOptions):
     })
 
   let pressTarget: DOMElement | null = null
-  let hovered = new Set<DOMElement>()
+  // Stored deepest-first (hit node upward) so leave order is deterministic
+  // and does not depend on set iteration order.
+  let hovered: DOMElement[] = []
 
   function dispatchFocus(target: DOMElement, event: FocusEvent): boolean {
     const capture: HandlerOf<FocusEvent> = event.type === 'focus' ? h => h.onFocusCapture : h => h.onBlurCapture
@@ -237,24 +243,32 @@ export function createDispatcher(root: DOMElement, options?: DispatcherOptions):
   }
 
   function updateHover(col: number, row: number): void {
-    const next = new Set<DOMElement>()
+    // Ancestor chain from the hit node upward, deepest first, filtered to
+    // the nodes that carry an enter or leave handler.
+    const nextChain: DOMElement[] = []
     let node: DOMElement | null = hitTest(root, rects, col, row)
     while (node !== null) {
       const handlers = lookup(node)
       if (handlers !== undefined && (handlers.onMouseEnter !== undefined || handlers.onMouseLeave !== undefined)) {
-        next.add(node)
+        nextChain.push(node)
       }
       node = node.parent
     }
+    const next = new Set(nextChain)
+    const previous = new Set(hovered)
+    // `hovered` is stored deepest-first, so leaves fire closest to the
+    // pointer first.
     for (const old of hovered) {
-      if (!next.has(old)) {
-        if (isAttached(old, root)) lookup(old)?.onMouseLeave?.()
-      }
+      if (!next.has(old) && isAttached(old, root)) lookup(old)?.onMouseLeave?.()
     }
-    for (const entered of next) {
-      if (!hovered.has(entered)) lookup(entered)?.onMouseEnter?.()
+    // Enters fire outermost-first: the reverse of the hit-upward chain.
+    for (let index = nextChain.length - 1; index >= 0; index--) {
+      const entered = nextChain[index]
+      if (entered !== undefined && !previous.has(entered)) lookup(entered)?.onMouseEnter?.()
     }
-    hovered = next
+    // Replace the hovered chain only after every callback succeeded: on a
+    // throw the old chain stays and a later move retries the whole diff.
+    hovered = nextChain
   }
 
   function handleMouse(event: MouseEvent): DispatchResult {
