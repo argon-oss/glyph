@@ -138,6 +138,8 @@ function consoleFor(methodName: string): (...args: unknown[]) => void {
     case 'debug':
       return console.debug
     default:
+      // DevTools replays can name methods outside the standard console set;
+      // fall back to log rather than dropping the arguments.
       return console.log
   }
 }
@@ -202,8 +204,9 @@ function createHostConfig(
     rendererVersion: '0.0.0',
     rendererPackageName: 'glyph',
     extraDevToolsConfig: null,
-    // React binds its own console replays through this; glyph installs its
-    // own error callbacks, so the binding only has to preserve the arguments.
+    // React DevTools-only replay hook: React binds console writes it wants
+    // reflected through this. Glyph installs its own error callbacks, so
+    // the binding only has to preserve the method and arguments.
     bindToConsole(methodName, args, badgeName) {
       const write = consoleFor(methodName)
       return () => {
@@ -261,6 +264,8 @@ function createHostConfig(
       state.microtasks.schedule(fn)
     },
     isPrimaryRenderer: true,
+    // React DOM's missing-act() dev warning targets DOM test environments; a
+    // terminal renderer never runs inside act(), so it must not warn.
     warnsIfNotActing: false,
     getInstanceFromNode: () => null,
     beforeActiveInstanceBlur: () => undefined,
@@ -389,6 +394,8 @@ function createHostConfig(
     // classify here.
     trackSchedulerEvent: () => undefined,
     resolveEventType: () => null,
+    // -1.1 is React's "no event timestamp" sentinel (the value React DOM
+    // reports when no DOM event carries a time); glyph has no DOM events.
     resolveEventTimeStamp: () => -1.1,
 
     // -- Transitions and Suspense --------------------------------------------

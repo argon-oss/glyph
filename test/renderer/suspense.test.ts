@@ -264,6 +264,27 @@ test('an error thrown on update is reported through the same callback', () => {
   assert.equal(m.top().length, 0)
 })
 
+test('suspending with no Suspense boundary produces no commit until the promise resolves', () => {
+  const never = new Promise<void>(() => undefined)
+  function Suspender(): never {
+    throw never
+  }
+  const m = mount(h(Suspender), {silentErrors: true})
+  assert.equal(m.commits(), 0)
+  assert.equal(m.shape(), '')
+  assert.equal(m.uncaught.length, 0)
+  assert.equal(m.caught.length, 0)
+})
+
+test('an empty string outside a text context is ignored by React', () => {
+  const boxed = mount(h('glyph-box', null, ''), {silentErrors: true})
+  assert.equal(boxed.uncaught.length, 0)
+  assert.equal(boxed.shape(), 'box')
+  const root = mount('', {silentErrors: true})
+  assert.equal(root.uncaught.length, 0)
+  assert.equal(root.text(), '')
+})
+
 test('a handled Suspense suspension is not reported as an error', () => {
   const never = new Promise<void>(() => undefined)
   function Suspender(): never {

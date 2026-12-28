@@ -30,24 +30,54 @@ export type HostProps = Record<string, unknown>
 export type RendererCallback = () => void
 
 export type RendererCallbacks = {
-  /** Called after every commit (React's resetAfterCommit): the tree changed; the session computes layout and renders. */
+  /**
+   * Called after every React commit, including commits whose DOM writes were
+   * all no-ops (an unchanged rerender, `render(null)`, `unmount()`); the
+   * session recomputes layout and renders from the tree. A throw is captured
+   * outside React's commit stack and rethrown by the driving
+   * `render`/`discreteUpdates`/`flushSync` call once React has finished
+   * unwinding, so the root stays usable for the next call.
+   */
   readonly onCommit: RendererCallback
-  /** Called with a React error that was not caught by an error boundary (for GlyphError/host error reporting in session). */
+  /**
+   * Called with a React error that was not caught by an error boundary.
+   * When absent the error is stored and rethrown synchronously by the
+   * driving call, after React finishes its bookkeeping. A supplied callback
+   * is not wrapped by React: its throw surfaces the same way.
+   */
   readonly onUncaughtError?: (error: unknown, info: {componentStack?: string | null}) => void
-  /** Called with an error caught by an error boundary inside the tree. */
+  /**
+   * Called with an error caught by an error boundary inside the tree. When
+   * absent the callback is inert — the boundary has already handled the
+   * error by rendering its fallback. A supplied callback's throw surfaces
+   * from the driving call as above.
+   */
   readonly onCaughtError?: (error: unknown, info: {componentStack?: string | null}) => void
+  /** Called with a recoverable React error. When absent the callback is inert. */
   readonly onRecoverableError?: (error: unknown, info: {componentStack?: string | null}) => void
 }
 
 export type GlyphRoot = {
   /** The root DOM element (`glyph-root`). */
   readonly element: DOMElement
-  /** Mount or update the tree. Synchronous: after this returns the DOM reflects the new element. */
+  /**
+   * Mount or update the tree. Synchronous: after this returns the DOM
+   * reflects the new element and `onCommit` has run for its commit. A
+   * component that suspends with no Suspense boundary produces no commit
+   * (and no `onCommit` call) until it stops suspending. React ignores
+   * empty-string children outside a text context, so `''` there creates no
+   * text instance and is not an error.
+   */
   render(element: ReactNode): void
   /** Tear the tree down: clears the container and unmounts components. Synchronous. */
   unmount(): void
   /** Force any pending React work to commit now (used after events/transitions). */
   flushSync(): void
-  /** Run `fn` inside discrete-event priority and flush synchronously (events → setState commits before returning). */
+  /**
+   * Run `fn` inside discrete-event priority and flush synchronously
+   * (events → setState commits before returning). If `fn` throws, queued
+   * work still settles and the error then propagates, leaving the root
+   * usable.
+   */
   discreteUpdates(fn: () => void): void
 }
