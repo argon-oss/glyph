@@ -97,20 +97,71 @@ test('invalid ref values are rejected with the ref contract message', () => {
     const error = recordedError(h('glyph-box', {ref: bad}))
     assert.equal(error.message, 'Expected ref to be a function, an object returned by React.createRef(), or undefined/null.')
   }
-  for (const bad of [{}, []]) {
-    const error = recordedError(h('glyph-box', {ref: bad}))
-    assert.ok(error instanceof TypeError)
-    assert.equal(
-      error.message,
-      'glyph: the "ref" prop on <glyph-box> must be a function or an object with a "current" property',
-    )
-  }
-  const onText = recordedError(h('glyph-text', {ref: {}}, 'hi'))
-  assert.ok(onText instanceof TypeError)
+  const array = recordedError(h('glyph-box', {ref: []}))
+  assert.ok(array instanceof TypeError)
   assert.equal(
-    onText.message,
-    'glyph: the "ref" prop on <glyph-text> must be a function or an object with a "current" property',
+    array.message,
+    'glyph: the "ref" prop on <glyph-box> must be a function or an object with a "current" property',
   )
+})
+
+test('non-writable object refs are rejected with the mutable-ref message and do not wedge the root', () => {
+  const frozen = Object.freeze({current: null})
+  const m = mount(h('glyph-box', {ref: frozen}, h('glyph-text', null, 'x')), {silentErrors: true})
+  assert.equal(m.uncaught.length, 1)
+  const frozenError = m.uncaught[0]?.error
+  assert.ok(frozenError instanceof TypeError)
+  assert.equal(
+    frozenError.message,
+    'glyph: the "ref" prop on <glyph-box> must be a mutable object with a writable "current" property',
+  )
+  m.rerender(h('glyph-box', null, h('glyph-text', null, 'ok')))
+  assert.equal(m.text(), 'ok')
+  m.unmount()
+
+  const sealed = Object.seal({})
+  const sealedError = recordedError(h('glyph-text', {ref: sealed}, 'hi'))
+  assert.ok(sealedError instanceof TypeError)
+  assert.equal(
+    sealedError.message,
+    'glyph: the "ref" prop on <glyph-text> must be a mutable object with a writable "current" property',
+  )
+
+  const readOnly = Object.defineProperty({}, 'current', {value: null, writable: false})
+  const readOnlyError = recordedError(h('glyph-box', {ref: readOnly}))
+  assert.equal(
+    readOnlyError.message,
+    'glyph: the "ref" prop on <glyph-box> must be a mutable object with a writable "current" property',
+  )
+
+  const getterOnly = Object.defineProperty({}, 'current', {get: () => null})
+  const getterError = recordedError(h('glyph-box', {ref: getterOnly}))
+  assert.equal(
+    getterError.message,
+    'glyph: the "ref" prop on <glyph-box> must be a mutable object with a writable "current" property',
+  )
+})
+
+test('plain and accessor object refs without a writable data property are accepted', () => {
+  const plain: {current?: unknown} = {}
+  const m = mount(h('glyph-box', {ref: plain}, h('glyph-text', null, 'x')))
+  assert.equal(plain.current, find(m.root.element, 'glyph-box'))
+  m.unmount()
+  assert.equal(plain.current, null)
+
+  const seen: unknown[] = []
+  let stored: unknown = null
+  const accessor = Object.defineProperty({}, 'current', {
+    get: () => stored,
+    set: (value: unknown) => {
+      stored = value
+      seen.push(value)
+    },
+  })
+  const withAccessor = mount(h('glyph-box', {ref: accessor}, h('glyph-text', null, 'y')))
+  assert.equal(stored, find(withAccessor.root.element, 'glyph-box'))
+  withAccessor.unmount()
+  assert.deepEqual(seen.map((value) => (value === null ? null : 'element')), ['element', null])
 })
 
 test('unknown nested style and text style properties are rejected by name', () => {

@@ -350,16 +350,34 @@ function validateStyle(value: unknown): void {
 
 function validateRef(type: ElementName, ref: unknown): void {
   if (ref === undefined || ref === null || typeof ref === 'function') return
-  if (isRecord(ref) && 'current' in ref) return
-  throw new TypeError(
-    `glyph: the "ref" prop on <${type}> must be a function or an object with a "current" property`,
-  )
+  if (!isRecord(ref)) {
+    throw new TypeError(
+      `glyph: the "ref" prop on <${type}> must be a function or an object with a "current" property`,
+    )
+  }
+  // React assigns `ref.current` on mount and on detach, so the object must
+  // accept that assignment: an own writable data property, an own accessor
+  // with a setter, or no own `current` on an extensible object (assignment
+  // then creates the property). A frozen or sealed ref would throw through
+  // React's commit and wedge the root, so it is rejected here instead.
+  const descriptor = Object.getOwnPropertyDescriptor(ref, 'current')
+  const mutable =
+    descriptor === undefined
+      ? Object.isExtensible(ref)
+      : 'value' in descriptor
+        ? descriptor.writable === true
+        : typeof descriptor.set === 'function'
+  if (!mutable) {
+    throw new TypeError(
+      `glyph: the "ref" prop on <${type}> must be a mutable object with a writable "current" property`,
+    )
+  }
 }
 
 function validateProps(type: ElementName, props: HostProps): void {
   const allowed = type === 'glyph-link' ? LINK_PROPS : COMMON_PROPS
   for (const key of Object.keys(props)) {
-    if (!allowed.has(key)) throw new Error(`glyph: unknown prop "${key}" on <${type}>`)
+    if (!allowed.has(key)) throw new TypeError(`glyph: unknown prop "${key}" on <${type}>`)
   }
   const style = props['style']
   const textStyles = props['textStyles']

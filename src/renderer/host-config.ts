@@ -201,6 +201,8 @@ function createHostConfig(
     supportsMutation: true,
     supportsPersistence: false,
     supportsHydration: false,
+    // Reported to DevTools as this renderer's version; glyph has no released
+    // version line of its own yet.
     rendererVersion: '0.0.0',
     rendererPackageName: 'glyph',
     extraDevToolsConfig: null,
@@ -256,6 +258,8 @@ function createHostConfig(
     cancelTimeout: (id) => {
       clearTimeout(id)
     },
+    // Sentinel meaning "no timeout id" (mirrors the DOM host config); React
+    // compares scheduled timeout handles against it.
     noTimeout: -1,
     // React's root-schedule microtask goes through the renderer's explicit
     // queue so `flushSync` can commit a queued transition before returning.
