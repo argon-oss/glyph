@@ -51,7 +51,7 @@
         <li>Grid, not strings: frames are cell grids with interned characters, hyperlinks and styles; diffs are patches.</li>
         <li>No host coupling: no imports from application internals, no process-global state.</li>
       </ul>
-      <p>Status: early. The architecture is fixed in <a href="https://github.com/argon-oss/glyph/blob/main/AGENTS.md">AGENTS.md</a>; the public API is landing layer by layer.</p>
+      <p>Status: implementation in progress. The engine layers (<code>termio</code>, <code>text</code>, <code>layout</code>, <code>dom</code>, <code>renderer</code>, <code>screen</code>, <code>frame</code>) and the input parsers are built and tested; the public API is landing layer by layer.</p>
       <p><a href="https://github.com/argon-oss/glyph">github.com/argon-oss/glyph</a> · <a href="https://github.com/argon-oss/glyph/blob/main/README.md">README</a> · <a href="https://github.com/argon-oss/glyph/blob/main/docs/decisions.md">Decisions</a></p>
     </section>
 
@@ -60,7 +60,7 @@
       <div class="grid">
         <div class="card">
           <h3>glyph</h3>
-          <p>Terminal UI engine for React. Parser, text, layout, screen, input, session.</p>
+          <p>Terminal UI engine for React. Parser, text, layout, screen, input — components and session next.</p>
         </div>
         <div class="card">
           <h3>More coming</h3>

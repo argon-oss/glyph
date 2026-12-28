@@ -2,7 +2,7 @@
 
 A terminal UI engine for React, built from first principles. Runtime dependencies are the React runtime: `react` and its host-config reconciler `react-reconciler` (which pulls `scheduler`).
 
-> Status: design phase. This document describes the target architecture and the rules the codebase is held to. No implementation exists yet.
+> Status: implementation in progress. The engine layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`) and the `input` parsers are built and reviewed; the input dispatcher/focus/hit-test/selection, `components`, `hooks` and `session.ts` are next. The architecture sections below are the binding target; where they say "exported from `src/<layer>/index.ts`" the shipped surface is the actual `index.ts` of that layer.
 
 ## Principles
 
@@ -167,7 +167,7 @@ export function createParser(): Parser
 #### Cross-layer types
 
 - Geometry (`Point`, `Size`, `Rectangle`, `Edges`) lives in `src/layout/geometry.ts` and is exported from `src/layout/index.ts`. `termio` and `text` do not need it. `screen` and `frame` import it from `layout`.
-- `text` exports from `src/text/index.ts`: `stringWidth(text: string): number`, `wrapText(text: string, width: number, mode: TextWrapMode): string`, `expandTabs(text: string, width?: number): string`, `reorderBidi(...)`. The wrapped representation is structured (`StyledSegment`), not ANSI strings.
+- `text` exports from `src/text/index.ts`: `stringWidth(text: string): number`, `wrapText(text: string, width: number, mode: TextWrapMode): string`, `expandTabs(text: string, width?: number): string`, `styleToSgr(...)`. Wrapping operates on plain text and returns a string; style mapping is done by `frame/paint.ts` from the DOM's text segments (the structured `StyledSegment` representation is not used yet). Bidi reordering (`text/bidi.ts`) is not implemented yet.
 - `layout` exports `createLayoutNode()` and the `LayoutNode` interface. The interface is defined by the implementer from the properties `glyph` exposes; it must cover the `Styles` surface listed in `README`/`AGENTS` (`flexDirection`, `flexWrap`, `alignItems`, `justifyContent`, `gap`, margins, padding, borders, absolute positioning, min/max, percentages). No Yoga dependency.
 
 
@@ -185,7 +185,7 @@ Streaming, semantic parser for the terminal byte stream. Input is `string | Uint
 
 - `stringWidth`: grapheme clusters, East Asian wide, emoji sequences, combining marks. Own tables, generated from Unicode data files checked into the repo.
 - `wrapText`: word/char/truncate modes, wide-char aware, ANSI-agnostic (operates on styled segments, not escape strings).
-- `bidi`: UAX#9 reordering for RTL runs.
+- `bidi`: UAX#9 reordering for RTL runs. **Not implemented yet** (tracked as debt; `stringWidth` and wrapping are bidi-unaware).
 - `tabstops`: tab expansion against stop columns.
 - `sgr`: converting structured `TextStyle` into escape sequences.
 
@@ -208,12 +208,13 @@ We have deliberately removed Yoga. The `LayoutNode` interface stays as the seam 
 
 - `screen/`: an interning cell grid (char pool, hyperlink pool, style pool), region blitting, row/column operations. Diffing produces patches, not strings.
 - `frame/`: the value type handed to serialization. Screen → ANSI bytes happens here, with explicit cursor management and flicker control for resize/offscreen/clear. `frame/` also owns the `FrameDiagnostics` value handed to `onFrame`: phase timings (layout, render, diff, serialize, write), whether the frame was a full repaint and why (`resize`, `offscreen`, `clear`, `first-frame`), and patch/cell counts. It is data, not printed text; no debug flags or environment variables.
+- `frame/paint.ts` is the DOM → Screen step: `paint(root: DOMElement, viewport: Size, cursor?: Cursor): Painted` runs layout, paints backgrounds, borders (all 9 styles, `borderSides`, `borderColors`, `borderDim`, `borderText`), styled text from `glyph-text` (wrapping/truncation via `layoutText`, hyperlinks, `noSelect`, content-box clipping), clips to the viewport, skips `display: none` subtrees, and returns the screen, the cursor unchanged and border-box rects for hit testing. It is pure (no React, no serialization, no DOM mutation); `opaque` is accepted in the style type and currently ignored by paint.
 
 #### 6. `input/`
 
-- Key parser: legacy sequences and kitty keyboard protocol; modifiers, releases, repeats; terminal responses (DECRPM, DA, OSC 10/11) are routed to the querier, not to the app.
+- Key parser: legacy sequences and kitty keyboard protocol; modifiers, releases, repeats; terminal responses (DECRPM, DA, OSC 10/11) are routed to the querier, not to the app. Implemented in `parser.ts`/`scanner.ts`/`keys.ts`/`responses.ts`: streaming across chunk boundaries, bracketed paste, UTF-8, astral characters, SGR 1006 mouse, cursor-position reports, kitty text-as-codepoints and F1–F24, xterm modifyOtherKeys, legacy modified F1–F4 and shift-tab.
 - Mouse: SGR 1006 (press, drag, release, wheel, modifiers).
-- `dispatcher`: routes normalized events to handlers; owns focus order, hit testing, selection state machine, and the text-selection model.
+- `dispatcher`: routes normalized events to handlers; owns focus order, hit testing, selection state machine, and the text-selection model. **Not implemented yet** (next slice; consumes `Painted.rects` from `frame/`).
 
 #### 7. `components/` and `hooks/`
 
@@ -252,7 +253,7 @@ Do not add scripts that shell out to remote resources, and do not fetch tarballs
 
 ### Runtime floor and CI
 
-Node >= 22. `engines.node` is `>=22`, TypeScript target is ES2023, tests run through Node's built-in type stripping and `node:test` without a build step. A GitHub Actions workflow is added with the remote and runs `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`. `main` is protected: no force-push, required review, required status check. Dependency updates arrive only through the reviewed allowlist.
+Node >= 22. `engines.node` is `>=22`, TypeScript target is ES2023, tests run through Node's built-in type stripping and `node:test` without a build step. The GitHub Actions workflow `.github/workflows/ci.yml` runs `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm pack --dry-run`. `main` is protected: no force-push, required review, required status check. Dependency updates arrive only through the reviewed allowlist.
 
 Notable replacements already decided:
 
@@ -280,7 +281,7 @@ Notable replacements already decided:
 - A change to rendering behavior must include a golden fixture diff or a new fixture.
 - Concurrency-sensitive code (session lifecycle, stream listeners) must be tested for cancellation and error paths.
 
-Commands (intended): `npm test`, `npm run typecheck`, `npm run lint`.
+Commands: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
 Also, whatever is claimed about `glyph` here must be true in the code. The clean code contract in [AGENTS.md](./AGENTS.md) is binding: no workarounds, no compatibility shims, no special cases, and no dependency outside the React runtime.
 
@@ -299,13 +300,13 @@ Rewrite bottom-up in vertical slices, each with tests before the next begins:
 
 1. `termio/` — parser + SGR/CSI/OSC/DEC/ESC + golden tests.
 2. `text/` — width, wrap, bidi, tabs, SGR emission.
-3. `layout/` — flex engine.
-4. `dom/` + `renderer/` — tree and reconciler host config.
-5. `screen/` + `frame/` — grid, diff, serializer.
-6. `input/` — keys, mouse, dispatcher, focus, selection.
-7. `components/` + `hooks/`.
-8. `session.ts` + `index.ts`.
-9. Port golden expectations from `ink-proprietarnii` (`render-node-to-output`, `log-update`, `screen`) and compare frame-for-frame where behavior is intentionally identical.
+3. `layout/` — flex engine. **Done.**
+4. `dom/` + `renderer/` — tree and reconciler host config. **Done.**
+5. `screen/` + `frame/` — grid, diff, serializer, DOM → screen paint. **Done.**
+6. `input/` — keys, mouse, dispatcher, focus, selection. **Parsers done; dispatcher/focus/hit-test/selection remain.**
+7. `components/` + `hooks/`. **Not started.**
+8. `session.ts` + `index.ts`. **Not started (`src/index.ts` is still `export {}`).**
+9. Port golden expectations from `ink-proprietarnii` (`render-node-to-output`, `log-update`, `screen`) and compare frame-for-frame where behavior is intentionally identical. **Two frame fixtures done (`test/golden/`); the rest follows `session`.**
 
 The reference implementation in `../ink-proprietarnii/` is read-only during this work. It is a specification of behavior, not source to copy or import.
 
@@ -341,4 +342,4 @@ The size of the reference is a specification to mine, not a target to match: gly
 
 ## Decisions
 
-Open decisions were resolved in [`docs/decisions.md`](./docs/decisions.md) and their binding outcomes are stated in the sections above: the React runtime peer set (D1), Unicode 18.0.0 generator provenance (D2), synchronous Suspense/transition semantics (D3), Node >= 22 (D4), CI when the remote exists (D5), `GlyphError` + stack parser + `FrameDiagnostics` (D6), and the golden fixture policy (D7). Changing a decision means editing both files in the same commit.
+Open decisions were resolved in [`docs/decisions.md`](./docs/decisions.md) and their binding outcomes are stated in the sections above: the React runtime peer set (D1), Unicode 18.0.0 generator provenance (D2), synchronous Suspense/transition semantics (D3), Node >= 22 (D4), CI when the remote exists (D5), `GlyphError` + stack parser + `FrameDiagnostics` (D6), the golden fixture policy (D7), and the dependency-free contract linter (D8). The standalone linter is planned as a separate private repository, `argon-oss/spinel` (placeholder README; `scripts/lint.mjs` is its seed). Changing a decision means editing both files in the same commit.

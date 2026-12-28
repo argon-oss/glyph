@@ -4,6 +4,8 @@ Architectural decisions that were open during design and are now resolved. The r
 
 The common rationale: `glyph` is written from scratch for **independence and control**, not as an exercise. Owning the whole loop (parser, text measurement, layout, screen, input, serialization) means a terminal quirk is fixed in this repository and the package does not inherit a tree of hundreds of transitive packages. Independence is about who can change the behavior, not about refusing the React runtime itself.
 
+**Status (2026-12-28):** implemented and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (model, plan, serialize, diagnostics, `paint`) and the `input` parsers. Not started: `input` dispatcher/focus/hit-test/selection, `components`, `hooks`, `session.ts`, the public `src/index.ts` surface (`export {}`), bidi. `npm test` (707), `npm run typecheck`, `npm run lint` and `npm run build` are green on `main`.
+
 ---
 
 ## D1. `react-reconciler` is part of the React runtime — accepted
@@ -41,7 +43,7 @@ Node >= 22. `engines.node` is `>=22`, TypeScript target is ES2023, tests run thr
 A GitHub Actions workflow is added when the repository gets a remote. It runs, in order: `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`. `main` is protected: no force-push, required review, required status check from the workflow. Dependency updates arrive only through the reviewed allowlist, never automated bumps. Every command is already a script in `package.json`, so the workflow is a transcription, not new logic.
 
 
-**Implementation (2026-12-28):** the organization is `argon-oss` (GitHub org `argon-oss`, npm scope `@argon-oss`). The repository is `argon-oss/glyph`; the CI workflow is `.github/workflows/ci.yml` (job `ci`: `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`). `main` requires the `ci` check and one approving review, forbids force-pushes and deletions. Dependabot is disabled (`.github/dependabot.yml` with `updates: []`) because dependency updates go through the reviewed allowlist. The organization site is served from `site/` through `.github/workflows/pages.yml` (`https://argon-oss.github.io`). The package scope is `@argon-oss/glyph`; `site/LICENSE` mirrors the root `LICENSE` (Apache-2.0).
+**Implementation (2026-12-28):** the organization is `argon-oss` (GitHub org `argon-oss`, npm scope `@argon-oss`). The repository is `argon-oss/glyph`; the CI workflow is `.github/workflows/ci.yml` (job `ci`: `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm pack --dry-run`). `main` requires the `ci` check and one approving review, forbids force-pushes and deletions. Dependabot is disabled (`.github/dependabot.yml` with `updates: []`) because dependency updates go through the reviewed allowlist. The organization site is served from `site/` through `.github/workflows/pages.yml` (`https://argon-oss.github.io`). The package scope is `@argon-oss/glyph`; `site/LICENSE` mirrors the root `LICENSE` (Apache-2.0).
 
 ## D6. Error and diagnostic model — accepted
 
@@ -50,7 +52,7 @@ A GitHub Actions workflow is added when the repository gets a remote. It runs, i
 - Errors thrown by components propagate to the root; `session` owns the error boundary and hands a `GlyphError` (`code`, message, `cause`, and the component stack) to `ErrorOverview`.
 - Stack frames for the overlay are parsed by an in-repo parser (`src/components/stack-frames.ts`): file, line, column, function — sufficient for highlighting a source excerpt read with `node:fs`. No `stack-utils`, no `code-excerpt`.
 - `onFrame` receives a typed `FrameDiagnostics` value: phase timings (layout, render, diff, serialize, write), whether the frame was a full repaint, and the reason (`resize`, `offscreen`, `clear`, `first-frame`), plus the number of patches and cells changed. No product-specific debug flags or environment variables; the caller decides what to do with the value.
-- Both shapes are defined next to the slice that first produces them — `FrameDiagnostics` in `frame/`, `GlyphError` and the stack parser in `components/` — and covered by tests.
+- Both shapes are defined next to the slice that first produces them — `FrameDiagnostics` is implemented in `frame/diagnostics.ts` (`frameDiagnostics(input)`), `GlyphError` and the stack parser are still to be written in `components/` — and covered by tests.
 
 **Why:** the overlay is the last line of defense when a component throws, and it cannot depend on a stack-formatting package. Diagnostics are data, not printed text; the consumer chooses.
 
@@ -68,4 +70,4 @@ The mechanical rules of AGENTS.md are enforced by `scripts/lint.mjs`, a dependen
 
 **Why:** the supply-chain invariant keeps the lockfile to the React runtime and a small dev allowlist; pulling ESLint + typescript-eslint + Prettier (94 packages for the gts stack, 235 for `gts` itself) would contradict it. The linter covers the hygiene classes that reviewers found repeatedly, while behavior (clipping, graphemes, streaming state) stays with tests and adversarial review. Formatting is intentionally not enforced yet: a Prettier pass would churn ~30–40 files and is deferred to a separate style commit.
 
-**Plan:** a standalone, dependency-free linter for JS/TS (a lightweight alternative to gts, at most ~10 packages, ideally none) is planned as a separate Argon OSS repository; `scripts/lint.mjs` is the seed of its rule set.
+**Plan:** a standalone, dependency-free linter for JS/TS (a lightweight alternative to gts, at most ~10 packages, ideally none) is planned as a separate Argon OSS repository — created as private placeholder `argon-oss/spinel` (README only; name from the Argon naming convention: mineral, CLI alias `spn`, scope: testing/contract verification/linters). `scripts/lint.mjs` is the seed of its rule set.

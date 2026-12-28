@@ -2,9 +2,9 @@
 
 A terminal UI engine for React with a single runtime: `react` and its host-config reconciler `react-reconciler`.
 
-`glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, bidi, flex layout, cell-grid screen model, diffing, and serialization. No `chalk`, no `wrap-ansi`, no `bidi-js`, no Yoga — the terminal engine is the library.
+`glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is not implemented yet.
 
-> **Status:** early: the engine layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`) are built and reviewed; `input`, `components`, `hooks` and the session are in progress. The architecture is defined in [AGENTS.md](./AGENTS.md); the implementation is in progress and the API below is the target surface.
+> **Status:** implementation in progress. Built and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`) and the `input` parsers. Remaining: `input` dispatcher/focus/hit-test/selection, `components`, `hooks`, `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
 
 ## Why
 
@@ -103,12 +103,14 @@ src/
   renderer/   React host config on react-reconciler (the only layer that imports React)
   screen/     interned cell grid, region ops, patch diffing
   frame/      clear decisions, frame planning, ANSI serialization, diagnostics
-  input/      key/mouse/paste/response parsers (dispatcher, focus, selection in progress)
-  components/ React components (in progress)
-  hooks/      React hooks (in progress)
-  session.ts  the single stateful boundary (in progress)
+  input/      key/mouse/paste/response parsers (dispatcher, focus, selection not started)
+  components/ React components (not started)
+  hooks/      React hooks (not started)
+  session.ts  the single stateful boundary (not started)
+scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
 docs/         architectural decisions and agent briefs
+site/         the project page published to argon-oss.github.io/glyph
 ```
 
 Only `react`, `react-reconciler` (peer) and its transitive `scheduler` are needed at runtime; see [Supply chain](#supply-chain).
@@ -122,9 +124,10 @@ npm test             # unit + golden tests
 npm run typecheck
 npm run lint         # contract linter (scripts/lint.mjs, no dependencies)
 npm run build
+npm run generate:unicode   # regenerate src/text/unicode-data.ts (manual, reviewed)
 ```
 
-Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes.
+Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes. The static contract checks are split between the type checker (`tsconfig.json` enables `noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`) and `npm run lint` (see [AGENTS.md](./AGENTS.md) and `docs/decisions.md` D8).
 
 ## Differences from ink
 
@@ -141,6 +144,8 @@ Golden fixtures in `test/golden/` are the behavioral specification: input action
 ## Supply chain
 
 `glyph` ships zero runtime dependencies: `react` and `react-reconciler` are peers, and the installed graph is nine packages (the React runtime, its types, and TypeScript). Every package is exact-pinned, registry-only, integrity-hashed, and free of install scripts. `npm run audit:deps` fails if any of those conditions stops holding, and `prepublishOnly` runs it before every publish. Adding a dependency is a reviewed edit to the allowlist in `scripts/audit-deps.mjs`, not an `npm install`.
+
+CI runs `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm pack --dry-run` on every push and pull request; `main` is protected and requires the `ci` check.
 
 ## License
 
