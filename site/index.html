@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Argon OSS — glyph</title>
+<link rel="icon" type="image/svg+xml" href="./avatar.svg">
 <meta name="description" content="Argon OSS builds open terminal tools. glyph is a terminal UI engine for React with its own parser, text, layout, screen and input.">
 <style>
   :root { color-scheme: dark; --bg: #0e1116; --panel: #161b22; --text: #e6edf3; --muted: #8b949e; --accent: #7ee787; --line: #30363d; --code: #1f2630; }
@@ -11,7 +12,7 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .wrap { max-width: 880px; margin: 0 auto; padding: 48px 24px 80px; }
   header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .mark { width: 56px; height: 56px; border-radius: 12px; background: linear-gradient(135deg, #7ee787, #4fc1ff); display: grid; place-items: center; color: #0e1116; font-weight: 700; font-size: 30px; }
+  .mark { width: 56px; height: 56px; border-radius: 12px; display: block; }
   h1 { margin: 0; font-size: 34px; letter-spacing: -0.02em; }
   .tag { color: var(--muted); margin: 4px 0 0; }
   main { margin-top: 40px; }
@@ -33,7 +34,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="mark" aria-hidden="true">A</div>
+    <img class="mark" src="./avatar.svg" alt="Argon OSS" width="56" height="56">
     <div>
       <h1>Argon OSS</h1>
       <p class="tag">Open-source tools for terminal interfaces.</p>
