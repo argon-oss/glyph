@@ -17,7 +17,7 @@
  *   the adjacent kept cluster.
  */
 
-import {layoutText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
+import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
 import {LayoutEdge, type Edges, type Rectangle, type Size} from '../layout/index.ts'
 import {createScreen, markNoSelect, setText, type Screen, type SetTextOptions} from '../screen/index.ts'
 import {stringWidth, type TextWrapMode} from '../text/index.ts'
@@ -37,7 +37,6 @@ const SPACE = ' '
 const TAB_WIDTH = 8
 const ELLIPSIS = '\u2026'
 const NEWLINE = '\n'
-const CARRIAGE_RETURN = '\r'
 const TAB = '\t'
 
 type BorderGlyphs = {
@@ -186,6 +185,30 @@ function borderTextStyle(borderText: BorderText, style: ElementStyle, side: Bord
   }
 }
 
+/** True when every code point is a C0, DEL or C1 control; `setText` rejects those. */
+function isControlCluster(text: string): boolean {
+  let seen = false
+  for (const character of text) {
+    const code = character.codePointAt(0)
+    if (code === undefined) return false
+    if (!(code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f))) return false
+    seen = true
+  }
+  return seen
+}
+
+/** `text` with every control code point removed. */
+function stripControls(text: string): string {
+  let stripped = ''
+  for (const character of text) {
+    const code = character.codePointAt(0)
+    if (code === undefined) continue
+    if (code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f)) continue
+    stripped += character
+  }
+  return stripped
+}
+
 /** Cut `text` to at most `columns` cells at grapheme boundaries. */
 function cutToColumns(text: string, columns: number): string {
   let used = 0
@@ -238,10 +261,11 @@ function paintBorderText(
   if (innerWidth <= 0) return
   const row = position === 'top' ? rect.y : rect.y + rect.height - 1
   const lineStart = rect.x + insetLeft
-  const textWidth = stringWidth(borderText.text)
+  const cleaned = stripControls(borderText.text)
+  const textWidth = stringWidth(cleaned)
   const align = borderText.align ?? 'center'
   const offset = borderText.offset ?? 0
-  const text = textWidth > innerWidth ? cutToColumns(borderText.text, innerWidth) : borderText.text
+  const text = textWidth > innerWidth ? cutToColumns(cleaned, innerWidth) : cleaned
   if (text === '') return
   let start: number
   if (textWidth > innerWidth) {
@@ -292,30 +316,54 @@ function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle): void
   if (painted) paintBorderText(screen, rect, style, sides, borderText)
 }
 
-/** Flatten the segment stream into grapheme clusters, expanding tabs and keeping newlines. */
+/**
+ * Flatten the segment stream into grapheme clusters, expanding tabs and keeping newlines.
+ * Segmentation runs over the concatenated plain text, as in `layoutText`, so a
+ * cluster spanning segment boundaries stays whole; it carries the style and
+ * hyperlink of the segment owning its first code unit.
+ */
 function streamClusters(element: DOMElement): StreamCluster[] {
+  const segments = textSegments(element)
+  const plain = plainText(element)
+  const boundaries: {readonly start: number; readonly end: number; readonly style: TextStyle; readonly hyperlink: string | undefined}[] = []
+  let offset = 0
+  for (const segment of segments) {
+    boundaries.push({start: offset, end: offset + segment.text.length, style: segment.style, hyperlink: segment.hyperlink})
+    offset += segment.text.length
+  }
   const clusters: StreamCluster[] = []
   let column = 0
-  for (const segment of textSegments(element)) {
-    for (const {segment: text} of SEGMENTER.segment(segment.text)) {
-      // A carriage return occupies no cell; `setText` rejects it as a control.
-      if (text === CARRIAGE_RETURN) continue
-      if (text === NEWLINE) {
-        clusters.push({text, style: segment.style, hyperlink: segment.hyperlink, isNewline: true})
-        column = 0
-        continue
-      }
-      if (text === TAB) {
-        const spaces = TAB_WIDTH - (column % TAB_WIDTH)
-        for (let i = 0; i < spaces; i++) {
-          clusters.push({text: SPACE, style: segment.style, hyperlink: segment.hyperlink, isNewline: false})
-        }
-        column += spaces
-        continue
-      }
-      clusters.push({text, style: segment.style, hyperlink: segment.hyperlink, isNewline: false})
-      column += stringWidth(text)
+  let boundaryIndex = 0
+  for (const {segment: text, index} of SEGMENTER.segment(plain)) {
+    while (boundaryIndex < boundaries.length) {
+      const boundary = boundaries[boundaryIndex]
+      if (boundary === undefined || index < boundary.end) break
+      boundaryIndex++
     }
+    const boundary = boundaries[boundaryIndex]
+    if (boundary === undefined) {
+      throw new Error(`paint: grapheme cluster at index ${index} has no source segment`)
+    }
+    const style = boundary.style
+    const hyperlink = boundary.hyperlink
+    // `\r\n` is one grapheme cluster, so any cluster containing `\n` is a newline.
+    if (text.includes(NEWLINE)) {
+      clusters.push({text: NEWLINE, style, hyperlink, isNewline: true})
+      column = 0
+      continue
+    }
+    if (text === TAB) {
+      const spaces = TAB_WIDTH - (column % TAB_WIDTH)
+      for (let i = 0; i < spaces; i++) {
+        clusters.push({text: SPACE, style, hyperlink, isNewline: false})
+      }
+      column += spaces
+      continue
+    }
+    // Remaining controls (lone `\r`, C0, DEL, C1) are zero width and `setText` rejects them.
+    if (isControlCluster(text)) continue
+    clusters.push({text, style, hyperlink, isNewline: false})
+    column += stringWidth(text)
   }
   return clusters
 }
@@ -323,7 +371,7 @@ function streamClusters(element: DOMElement): StreamCluster[] {
 function lineClusters(line: string): string[] {
   const out: string[] = []
   for (const {segment} of SEGMENTER.segment(line)) {
-    if (segment !== CARRIAGE_RETURN) out.push(segment)
+    if (!isControlCluster(segment)) out.push(segment)
   }
   return out
 }

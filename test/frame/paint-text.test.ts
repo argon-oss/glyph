@@ -18,7 +18,7 @@ import {
 import {paint, type Painted} from '../../src/frame/index.ts'
 import {createRenderer} from '../../src/renderer/index.ts'
 import {getCell, type Cell, type Screen} from '../../src/screen/index.ts'
-import {stringWidth, type TextWrapMode} from '../../src/text/index.ts'
+import {type TextWrapMode} from '../../src/text/index.ts'
 import {defaultStyle, type Color, type TextStyle} from '../../src/termio/index.ts'
 
 const RED: Color = {type: 'named', name: 'red'}
@@ -187,6 +187,34 @@ test('newlines and tabs paint as layoutText lays them out', () => {
   assert.equal(painted.rects.get(element)?.height, 2)
   assert.equal(textOf(painted.screen)[0]?.trimEnd(), 'one')
   assert.equal(textOf(painted.screen)[1]?.trimEnd(), 'two     z')
+})
+
+test('CRLF paints as a newline and a lone CR is dropped', () => {
+  const crlf = paint(root(box({layout: {alignItems: 'flex-start'}}, text('a\r\nb', {layout: {width: 5}}))), {width: 5, height: 2})
+  assert.equal(textOf(crlf.screen)[0]?.trimEnd(), 'a')
+  assert.equal(textOf(crlf.screen)[1]?.trimEnd(), 'b')
+  const lone = paint(root(box({layout: {alignItems: 'flex-start'}}, text('a\rb', {layout: {width: 5}}))), {width: 5, height: 1})
+  assert.equal(textOf(lone.screen)[0]?.trimEnd(), 'ab')
+})
+
+test('a grapheme split across segments paints whole with the first segment style', () => {
+  const element = createElement('glyph-text')
+  setStyle(element, {layout: {width: 5}})
+  appendChild(element, createText('e'))
+  const styled = createElement('glyph-virtual-text')
+  setStyle(styled, {text: {color: RED}})
+  appendChild(styled, createText('\u0301x'))
+  appendChild(element, styled)
+  const painted = paint(root(box({}, element)), {width: 5, height: 1})
+  assert.equal(cell(painted, 0, 0).text, 'e\u0301')
+  assert.deepEqual(cell(painted, 0, 0).style, defaultStyle())
+  assert.equal(cell(painted, 1, 0).text, 'x')
+  assert.deepEqual(cell(painted, 1, 0).style, {...defaultStyle(), fg: RED})
+})
+
+test('C0 controls other than tab and newline are dropped from painted text', () => {
+  const painted = paint(root(box({layout: {alignItems: 'flex-start'}}, text('a\u0007\u007f\u0085b', {layout: {width: 5}}))), {width: 5, height: 1})
+  assert.equal(textOf(painted.screen)[0]?.trimEnd(), 'ab')
 })
 
 function truncationCase(mode: TextWrapMode, width: number, content: string): Painted {

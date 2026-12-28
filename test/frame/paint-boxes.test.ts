@@ -189,6 +189,16 @@ test('borderText picks the bottom line, its own color and dim', () => {
   assert.deepEqual(cell(painted, 0, 2).style, {...defaultStyle(), fg: RED})
 })
 
+test('borderText strips control characters before painting', () => {
+  const boxElement = box({
+    border: 'single',
+    borderText: {text: 'a\tb\u0007', align: 'start'},
+    layout: {width: 8, height: 3, position: 'absolute', top: 0, left: 0},
+  })
+  const painted = paint(root(boxElement), {width: 8, height: 3})
+  assert.equal(row(painted, 0), '┌ab────┐')
+})
+
 test('borderText wider than the box clamps without a gap and never overwrites a corner', () => {
   const narrow = box({
     border: 'single',
