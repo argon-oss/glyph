@@ -4,7 +4,7 @@ A terminal UI engine for React with a single runtime: `react` and its host-confi
 
 `glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, bidi, flex layout, cell-grid screen model, diffing, and serialization. No `chalk`, no `wrap-ansi`, no `bidi-js`, no Yoga — the terminal engine is the library.
 
-> **Status:** early. The architecture is defined in [AGENTS.md](./AGENTS.md); the implementation is in progress and the API below is the target surface.
+> **Status:** early: the engine layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`) are built and reviewed; `input`, `components`, `hooks` and the session are in progress. The architecture is defined in [AGENTS.md](./AGENTS.md); the implementation is in progress and the API below is the target surface.
 
 ## Why
 
@@ -18,7 +18,7 @@ Terminal UIs in Node are usually a stack of a dozen single-purpose packages, eac
 ## Install
 
 ```sh
-npm install glyph
+npm install @argon-oss/glyph
 ```
 
 Requires Node.js 22+ and a terminal with ANSI support.
@@ -27,7 +27,7 @@ Requires Node.js 22+ and a terminal with ANSI support.
 
 ```tsx
 import React, {useState} from 'react';
-import {render, Box, Text, useInput} from 'glyph';
+import {render, Box, Text, useInput} from '@argon-oss/glyph';
 
 function Counter() {
 	const [count, setCount] = useState(0);
@@ -52,7 +52,7 @@ render(<Counter />);
 Lifecycle API:
 
 ```ts
-import {createRoot} from 'glyph';
+import {createRoot} from '@argon-oss/glyph';
 
 const root = createRoot({stdout: process.stdout, stdin: process.stdin});
 root.render(<App />);
@@ -92,6 +92,39 @@ termio → text → layout → dom/renderer → screen/frame → input → compo
 
 Each layer depends only on the ones before it. See [AGENTS.md](./AGENTS.md) for the invariants and ownership of every directory.
 
+## Repository layout
+
+```
+src/
+  termio/     ANSI/VT parser and terminal style values
+  text/       grapheme-aware measurement, wrapping, SGR emission, Unicode tables
+  layout/     flex layout engine
+  dom/        the tree behind React elements: styles, attributes, dirty tracking, text flattening
+  renderer/   React host config on react-reconciler (the only layer that imports React)
+  screen/     interned cell grid, region ops, patch diffing
+  frame/      clear decisions, frame planning, ANSI serialization, diagnostics
+  input/      key/mouse/paste/response parsers (dispatcher, focus, selection in progress)
+  components/ React components (in progress)
+  hooks/      React hooks (in progress)
+  session.ts  the single stateful boundary (in progress)
+test/         mirrors src/; test/golden holds byte fixtures
+docs/         architectural decisions and agent briefs
+```
+
+Only `react`, `react-reconciler` (peer) and its transitive `scheduler` are needed at runtime; see [Supply chain](#supply-chain).
+
+## Development
+
+```sh
+npm install
+npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free graph
+npm test             # unit + golden tests
+npm run typecheck
+npm run build
+```
+
+Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes.
+
 ## Differences from ink
 
 `glyph` is not a drop-in replacement for `ink`; its API is designed fresh. The main changes:
@@ -103,17 +136,6 @@ Each layer depends only on the ones before it. See [AGENTS.md](./AGENTS.md) for 
 | Yoga (`yoga-layout`) | own flex layout engine behind the same measure/child interface |
 | key parsing from `parse-keypress` | own kitty + legacy key parser and mouse decoder |
 | screen diffing on strings | interned cell grid with patch diffs |
-
-## Development
-
-```sh
-npm install
-npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free graph
-npm test             # unit + golden tests
-npm run typecheck
-```
-
-Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes.
 
 ## Supply chain
 

@@ -40,6 +40,9 @@ Node >= 22. `engines.node` is `>=22`, TypeScript target is ES2023, tests run thr
 
 A GitHub Actions workflow is added when the repository gets a remote. It runs, in order: `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`. `main` is protected: no force-push, required review, required status check from the workflow. Dependency updates arrive only through the reviewed allowlist, never automated bumps. Every command is already a script in `package.json`, so the workflow is a transcription, not new logic.
 
+
+**Implementation (2026-12-28):** the organization is `argon-oss` (GitHub org `argon-oss`, npm scope `@argon-oss`). The repository is `argon-oss/glyph`; the CI workflow is `.github/workflows/ci.yml` (job `ci`: `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optional`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`). `main` requires the `ci` check and one approving review, forbids force-pushes and deletions. Dependabot is disabled (`.github/dependabot.yml` with `updates: []`) because dependency updates go through the reviewed allowlist. The organization site is served from `site/` through `.github/workflows/pages.yml` (`https://argon-oss.github.io`). The package scope is `@argon-oss/glyph`; `site/LICENSE` mirrors the root `LICENSE` (Apache-2.0).
+
 ## D6. Error and diagnostic model — accepted
 
 **Blocks:** `session.ts`, `components/ErrorOverview`.

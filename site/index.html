@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argon OSS — glyph</title>
+<meta name="description" content="Argon OSS builds open terminal tools. glyph is a terminal UI engine for React with its own parser, text, layout, screen and input.">
+<style>
+  :root { color-scheme: dark; --bg: #0e1116; --panel: #161b22; --text: #e6edf3; --muted: #8b949e; --accent: #7ee787; --line: #30363d; --code: #1f2630; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 48px 24px 80px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .mark { width: 56px; height: 56px; border-radius: 12px; background: linear-gradient(135deg, #7ee787, #4fc1ff); display: grid; place-items: center; color: #0e1116; font-weight: 700; font-size: 30px; }
+  h1 { margin: 0; font-size: 34px; letter-spacing: -0.02em; }
+  .tag { color: var(--muted); margin: 4px 0 0; }
+  main { margin-top: 40px; }
+  section { border-top: 1px solid var(--line); padding: 28px 0; }
+  h2 { font-size: 20px; margin: 0 0 12px; color: var(--accent); }
+  p { margin: 8px 0; }
+  ul { padding-left: 20px; margin: 8px 0; }
+  li { margin: 4px 0; }
+  a { color: #4fc1ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 16px; overflow-x: auto; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { color: var(--muted); font-size: 14px; margin: 0; }
+  footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark" aria-hidden="true">A</div>
+    <div>
+      <h1>Argon OSS</h1>
+      <p class="tag">Open-source tools for terminal interfaces.</p>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>glyph</h2>
+      <p><strong>glyph</strong> is a terminal UI engine for React. It owns the whole terminal loop — input bytes, grapheme-aware text, flex layout, an interned cell grid, diffing and ANSI serialization — on one runtime: <code>react</code> and <code>react-reconciler</code>.</p>
+      <ul>
+        <li>One runtime: <code>react</code> + <code>react-reconciler</code> (and its transitive <code>scheduler</code>); nothing else at runtime.</li>
+        <li>Semantic terminal model: the parser produces actions (styles, cursor, erase, links, modes), not regex-stripped strings.</li>
+        <li>Grid, not strings: frames are cell grids with interned characters, hyperlinks and styles; diffs are patches.</li>
+        <li>No host coupling: no imports from application internals, no process-global state.</li>
+      </ul>
+      <p>Status: early. The architecture is fixed in <a href="https://github.com/argon-oss/glyph/blob/main/AGENTS.md">AGENTS.md</a>; the public API is landing layer by layer.</p>
+      <p><a href="https://github.com/argon-oss/glyph">github.com/argon-oss/glyph</a> · <a href="https://github.com/argon-oss/glyph/blob/main/README.md">README</a> · <a href="https://github.com/argon-oss/glyph/blob/main/docs/decisions.md">Decisions</a></p>
+    </section>
+
+    <section>
+      <h2>Projects</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>glyph</h3>
+          <p>Terminal UI engine for React. Parser, text, layout, screen, input, session.</p>
+        </div>
+        <div class="card">
+          <h3>More coming</h3>
+          <p>Agent CLIs and other terminal tools built on glyph.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>License</h2>
+      <p>All Argon OSS projects are released under the <a href="./LICENSE">Apache License 2.0</a>.</p>
+    </section>
+  </main>
+
+  <footer>© 2026 Argon OSS · <a href="https://github.com/argon-oss">github.com/argon-oss</a></footer>
+</div>
+</body>
+</html>

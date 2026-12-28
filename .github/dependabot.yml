@@ -1,0 +1,5 @@
+# Dependency updates arrive only through the reviewed allowlist in
+# scripts/audit-deps.mjs, never through automated bumps. Dependabot is
+# intentionally disabled; see docs/decisions.md (D5).
+version: 2
+updates: []
