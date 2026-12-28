@@ -68,6 +68,41 @@ test('hit test: a subtree without a rect is skipped even when its children have 
   assert.equal(hitTest(app, map, 7, 2), visible)
 })
 
+test('hit test: a painted child that overflows its parent is hittable through the parent', () => {
+  const grandchild = box()
+  const child = box(grandchild)
+  const parent = box(child)
+  const app = root(parent)
+  const map = rects(
+    [app, rect(0, 0, 10, 10)],
+    [parent, rect(0, 0, 2, 2)],
+    [child, rect(5, 5, 3, 3)],
+    [grandchild, rect(6, 6, 1, 1)],
+  )
+  // The root contains the point, so descendants are searched even though
+  // the parent rect does not: the overflowing child (and its grandchild)
+  // were painted and must win over the root.
+  assert.equal(hitTest(app, map, 6, 6), grandchild)
+  assert.equal(hitTest(app, map, 5, 5), child)
+  assert.equal(hitTest(app, map, 1, 1), parent)
+  assert.equal(hitTest(app, map, 8, 8), app)
+
+  // A later sibling subtree painted on top wins through an overflowing
+  // descendant over an earlier sibling that contains the point directly.
+  const overflowingChild = box()
+  const laterParent = box(overflowingChild)
+  const earlier = box()
+  const overlap = root(earlier, laterParent)
+  const overlapMap = rects(
+    [overlap, rect(0, 0, 10, 10)],
+    [earlier, rect(0, 0, 10, 10)],
+    [laterParent, rect(0, 0, 2, 2)],
+    [overflowingChild, rect(5, 5, 3, 3)],
+  )
+  assert.equal(hitTest(overlap, overlapMap, 6, 6), overflowingChild)
+  assert.equal(hitTest(overlap, overlapMap, 9, 9), earlier)
+})
+
 test('hit test: root missing from rects yields null; outside root yields null', () => {
   const child = box()
   const app = root(child)
