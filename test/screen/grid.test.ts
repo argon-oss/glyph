@@ -5,13 +5,34 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {defaultStyle, type TextStyle} from '../../src/termio/index.ts'
-import {createScreen, getCell, setCell, setText} from './helpers.ts'
+import {createScreen, getCell, resizeScreen, setCell, setText} from './helpers.ts'
 
 function styleWith(patch: Partial<TextStyle>): TextStyle {
   return {...defaultStyle(), ...patch}
 }
 
 const plain = {style: defaultStyle(), hyperlink: undefined, noSelect: false}
+
+test('createScreen rejects negative, fractional and NaN dimensions', () => {
+  for (const [width, height] of [[-1, 2], [2, -1], [1.5, 2], [2, 1.5], [Number.NaN, 2], [2, Number.NaN]] as const) {
+    assert.throws(() => createScreen(width, height), RangeError, `${width}x${height}`)
+  }
+  assert.equal(createScreen(0, 0).width, 0)
+})
+
+test('resizeScreen rejects invalid dimensions and leaves the screen untouched', () => {
+  const screen = createScreen(3, 1)
+  setText(screen, 0, 0, 'abc', defaultStyle())
+  for (const [width, height] of [[-1, 1], [1.5, 1], [Number.NaN, 1], [3, -1], [3, 1.5], [3, Number.NaN]] as const) {
+    assert.throws(() => resizeScreen(screen, width, height), RangeError, `${width}x${height}`)
+    assert.equal(screen.width, 3)
+    assert.equal(screen.height, 1)
+    assert.deepEqual([0, 1, 2].map((x) => getCell(screen, x, 0)?.text), ['a', 'b', 'c'])
+  }
+  resizeScreen(screen, 2, 2)
+  assert.equal(screen.width, 2)
+  assert.equal(screen.height, 2)
+})
 
 test('setText writes narrow clusters left to right and returns the next column', () => {
   const screen = createScreen(5, 1)

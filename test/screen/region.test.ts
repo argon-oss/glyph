@@ -178,6 +178,15 @@ test('shiftRows is bounded to [top, bottom), the screen, and empties on a full s
   assert.equal(getCell(screen, 0, 1)?.text, 'k')
 })
 
+test('shiftRows rejects a fractional or NaN count and leaves rows untouched', () => {
+  const screen = createScreen(2, 3)
+  for (let y = 0; y < 3; y++) setText(screen, 0, y, `r${y}`, defaultStyle())
+  for (const count of [1.5, -0.5, Number.NaN]) {
+    assert.throws(() => shiftRows(screen, 0, 3, count), RangeError, String(count))
+  }
+  assert.deepEqual([0, 1, 2].map((y) => rowTexts(screen, y).join('')), ['r0', 'r1', 'r2'])
+})
+
 test('shiftRows moves wide pairs intact', () => {
   const screen = createScreen(3, 2)
   setText(screen, 0, 1, '中a', defaultStyle())

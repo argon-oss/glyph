@@ -121,9 +121,15 @@ function writeBlitCell(screen: Screen, x: number, y: number, cell: Cell): void {
  * - Positive `count` scrolls content up: the row at `y + count` moves to
  *   `y`; negative `count` scrolls content down: the row at `y - count` moves
  *   to `y`. A magnitude of at least the region height empties the region.
+ *   `count` must be an integer (rows are whole); a fractional or non-finite
+ *   count throws RangeError. `top` and `bottom` are not required to be
+ *   integers and keep their clamping behaviour.
  * - Vacated rows become empty. Whole rows move, so wide pairs stay intact.
  */
 export function shiftRows(screen: Screen, top: number, bottom: number, count: number): void {
+  if (!Number.isInteger(count)) {
+    throw new RangeError('shiftRows: count must be an integer')
+  }
   const start = Math.max(0, top)
   const end = Math.min(screen.height, bottom)
   const rows = end - start

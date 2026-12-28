@@ -16,6 +16,10 @@
  * - `noSelect` is selection metadata, not paint: diffing ignores it.
  * - Raw storage is parallel flat arrays indexed `y * width + x`. A `Screen`
  *   owns its pools; `resetScreen` and `resizeScreen` keep them.
+ * - Dimensions are validated at the boundary: `createScreen` and
+ *   `resizeScreen` accept only non-negative integer width and height and
+ *   throw RangeError otherwise, before anything is allocated or mutated.
+ *   Negative or fractional sizes would corrupt the flat indexing above.
  */
 
 import type {TextStyle} from '../termio/index.ts'
@@ -73,8 +77,15 @@ export type Screen = {
 /** Bit set in the flags array when a cell is excluded from selection. */
 export const NO_SELECT_BIT = 1
 
+/** Throw RangeError unless both dimensions are non-negative integers. */
+function requireDimensions(callee: string, width: number, height: number): void {
+  if (!Number.isInteger(width) || width < 0 || !Number.isInteger(height) || height < 0) {
+    throw new RangeError(`${callee}: width and height must be non-negative integers`)
+  }
+}
+
 function allocateCells(width: number, height: number): CellStorage {
-  const size = Math.max(0, width) * Math.max(0, height)
+  const size = width * height
   return {
     chars: new Array<number>(size).fill(0),
     styles: new Array<number>(size).fill(0),
@@ -84,8 +95,9 @@ function allocateCells(width: number, height: number): CellStorage {
   }
 }
 
-/** Create an empty screen with fresh pools. */
+/** Create an empty screen with fresh pools. Dimensions must be non-negative integers. */
 export function createScreen(width: number, height: number): Screen {
+  requireDimensions('createScreen', width, height)
   return {pools: createPools(), cells: allocateCells(width, height), width, height}
 }
 
@@ -94,8 +106,13 @@ export function resetScreen(screen: Screen): void {
   screen.cells = allocateCells(screen.width, screen.height)
 }
 
-/** Replace the grid with an empty one of the new size, keeping the pools. */
+/**
+ * Replace the grid with an empty one of the new size, keeping the pools.
+ * Dimensions must be non-negative integers; an invalid size throws
+ * RangeError and leaves the screen untouched.
+ */
 export function resizeScreen(screen: Screen, width: number, height: number): void {
+  requireDimensions('resizeScreen', width, height)
   screen.width = width
   screen.height = height
   screen.cells = allocateCells(width, height)
