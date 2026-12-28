@@ -58,6 +58,19 @@ const csiLetterNames: Record<string, KeyName> = {
   H: 'home', F: 'end',
 }
 
+const csiFunctionNames: Record<string, KeyName> = {
+  P: 'f1', Q: 'f2', R: 'f3', S: 'f4',
+}
+
+const kittyFunctionNames: Record<number, KeyName> = {
+  57364: 'f1', 57365: 'f2', 57366: 'f3', 57367: 'f4',
+  57368: 'f5', 57369: 'f6', 57370: 'f7', 57371: 'f8',
+  57372: 'f9', 57373: 'f10', 57374: 'f11', 57375: 'f12',
+  57376: 'f13', 57377: 'f14', 57378: 'f15', 57379: 'f16',
+  57380: 'f17', 57381: 'f18', 57382: 'f19', 57383: 'f20',
+  57384: 'f21', 57385: 'f22', 57386: 'f23', 57387: 'f24',
+}
+
 const ss3LetterNames: Record<string, KeyName> = {
   A: 'up', B: 'down', C: 'right', D: 'left',
   H: 'home', F: 'end',
@@ -129,55 +142,66 @@ function decodeKittyCodepoint(sequence: string, code: number, mods: KeyModifiers
     case 57363: return key(null, 'menu', mods, sequence, eventType)
     default: break
   }
-  if (code >= 57364 && code <= 57375) {
-    return key(null, `f${code - 57364 + 13}` as KeyName, mods, sequence, eventType)
+  const functionName = kittyFunctionNames[code]
+  if (functionName !== undefined) {
+    return key(null, functionName, mods, sequence, eventType)
   }
-  if (code >= 57376 && code <= 57413 || code < 32) return unknown(sequence)
+  if ((code >= 57388 && code <= 57413) || code < 32) return unknown(sequence)
   return key(String.fromCodePoint(code), null, mods, sequence, eventType)
 }
 
-/** Decode `CSI unicode [; modifiers[:event-type][:text-as-codepoints]] u`. */
+/**
+ * Decode `CSI unicode[:alternate-key-codes] ; modifiers[:event-type] ;
+ * text-as-codepoints u`. The text field is the third semicolon group; the
+ * key code must be a valid scalar value, alternate codes must be digits.
+ */
 function decodeKitty(sequence: string, params: string): DecodedKey {
-  const semicolon = params.indexOf(';')
-  const keyPart = semicolon < 0 ? params : params.slice(0, semicolon)
-  const rest = semicolon < 0 ? '' : params.slice(semicolon + 1)
-  const restParts = rest.split(';')
-  const codes = numericParams(keyPart)
-  if (codes === null || codes.length < 1 || codes.length > 3) return unknown(sequence)
-  const [code] = codes
-  if (code === undefined) return unknown(sequence)
+  const groups = params.split(';')
+  if (groups.length > 3) return unknown(sequence)
+  const keyGroup = groups[0]
+  if (keyGroup === undefined) return unknown(sequence)
+  const keyParts = keyGroup.split(':')
+  const codePart = keyParts[0]
+  if (codePart === undefined) return unknown(sequence)
+  const codes = numericParams(codePart)
+  if (codes === null || codes.length !== 1) return unknown(sequence)
+  const code = codes[0]
+  if (code === undefined || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+    return unknown(sequence)
+  }
+  for (const alternate of keyParts.slice(1)) {
+    const parsed = numericParams(alternate)
+    if (parsed === null || parsed.length !== 1) return unknown(sequence)
+  }
 
+  let mods = noModifiers
   let eventType: 1 | 2 | 3 = 1
-
-  if (restParts.length > 0 && restParts[0] !== '') {
-    const modParts = restParts[0]!.split(':')
-    const first = modParts[0] === undefined ? null : numericParams(modParts[0])
-    if (first === null || first.length !== 1 || first[0] === undefined || first[0] < 1) {
-      return unknown(sequence)
-    }
-    const mods = decodeKittyModifiers(first[0])
+  const modGroup = groups[1]
+  if (modGroup !== undefined && modGroup !== '') {
+    const modParts = modGroup.split(':')
+    if (modParts.length > 2) return unknown(sequence)
+    const modRaw = modParts[0]
+    if (modRaw === undefined) return unknown(sequence)
+    const modParams = numericParams(modRaw)
+    if (modParams === null || modParams.length !== 1) return unknown(sequence)
+    const encoding = modParams[0]
+    if (encoding === undefined || encoding < 1) return unknown(sequence)
+    mods = decodeKittyModifiers(encoding)
     const eventPart = modParts[1]
     if (eventPart !== undefined && eventPart !== '') {
       const event = numericParams(eventPart)
-      if (event === null || event.length !== 1 || (event[0] !== 1 && event[0] !== 2 && event[0] !== 3)) {
-        return unknown(sequence)
-      }
-      eventType = event[0]
+      const eventValue = event !== null && event.length === 1 ? event[0] : undefined
+      if (eventValue !== 1 && eventValue !== 2 && eventValue !== 3) return unknown(sequence)
+      eventType = eventValue
     }
-    const textPart = modParts[2]
-    if (textPart !== undefined && textPart !== '') {
-      const text = codepointsFromText(textPart)
-      if (text === null) return unknown(sequence)
-      return key(text, null, mods, sequence, eventType)
-    }
-    return decodeKittyCodepoint(sequence, code, mods, eventType)
   }
-  if (restParts.length > 1 && restParts[1] !== undefined && restParts[1] !== '') {
-    const text = codepointsFromText(restParts[1])
+  const textGroup = groups[2]
+  if (textGroup !== undefined && textGroup !== '') {
+    const text = codepointsFromText(textGroup)
     if (text === null) return unknown(sequence)
-    return key(text, null, noModifiers, sequence, eventType)
+    return key(text, null, mods, sequence, eventType)
   }
-  return decodeKittyCodepoint(sequence, code, noModifiers, eventType)
+  return decodeKittyCodepoint(sequence, code, mods, eventType)
 }
 
 /** Decode `CSI 27 ; modifier ; keycode ~` (xterm modifyOtherKeys). */
@@ -231,6 +255,20 @@ function decodeCsiKeys(sequence: string, params: string, final: string | undefin
     const mod = parts[1]
     if (mod !== undefined && mod >= 1) return key(null, name, decodeXtermModifiers(mod), sequence)
     return unknown(sequence)
+  }
+  // CSI Z is shift+tab; CSI 1;m P/Q/R/S are modified F1-F4. The R form is
+  // reachable here only because cursor-position decoding declines the
+  // exact 1;m shape (m in 2..16) as the legacy modified-F3 ambiguity.
+  if (final === 'Z' && params === '') {
+    return key(null, 'tab', modifiers(true, false, false, false), sequence)
+  }
+  const functionName = csiFunctionNames[final]
+  if (functionName !== undefined) {
+    const parts = numericParams(params)
+    if (parts === null || parts.length !== 2 || parts[0] !== 1) return unknown(sequence)
+    const mod = parts[1]
+    if (mod === undefined || mod < 1) return unknown(sequence)
+    return key(null, functionName, decodeXtermModifiers(mod), sequence)
   }
   const name = csiLetterNames[final]
   if (name === undefined) return unknown(sequence)

@@ -104,8 +104,16 @@ test('responses: DECRPM, DA1, DA2, kitty flags, cursor position', () => {
   assert.deepEqual(response('\x1b[?62;22;4c'), {type: 'da1', params: [62, 22, 4]})
   assert.deepEqual(response('\x1b[>0;95;0c'), {type: 'da2', params: [0, 95, 0]})
   assert.deepEqual(response('\x1b[?1u'), {type: 'kittyFlags', flags: 1})
+  assert.deepEqual(response('\x1b[12;34R'), {type: 'cursorPosition', row: 12, column: 34})
   assert.deepEqual(response('\x1b[?12;34R'), {type: 'cursorPosition', row: 12, column: 34})
-  assert.deepEqual(response('\x1b[12;34R'), {type: 'unknown', sequence: '\x1b[12;34R'})
+})
+
+test('responses: CSI 1;5R through the parser is a ctrl F3 key, not a cursor report', () => {
+  assert.deepEqual(createInputParser().feed('\x1b[1;5R'), [{
+    type: 'key', text: null, name: 'f3',
+    modifiers: {ctrl: true, shift: false, meta: false, super: false},
+    eventType: 1, sequence: '\x1b[1;5R',
+  }])
 })
 
 test('responses: OSC with BEL and ST terminators, XTVERSION, focus in/out', () => {

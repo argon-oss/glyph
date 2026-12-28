@@ -91,6 +91,27 @@ test('legacy: modified arrows and tilde keys decode xterm modifier bits', () => 
   assert.equal(superF5.modifiers.super, true)
 })
 
+test('legacy: CSI 1;m P/Q/R/S decode modified F1-F4 and CSI Z is shift+tab', () => {
+  const expected: Record<string, string> = {
+    '\x1b[1;5P': 'f1', '\x1b[1;5Q': 'f2', '\x1b[1;5R': 'f3', '\x1b[1;5S': 'f4',
+  }
+  for (const [sequence, name] of Object.entries(expected)) {
+    const event = keyEvent(sequence)
+    assert.equal(event.name, name, sequence)
+    assert.equal(event.text, null, sequence)
+    assert.equal(event.modifiers.ctrl, true, sequence)
+    assert.equal(event.sequence, sequence)
+  }
+  const shiftF3 = keyEvent('\x1b[1;2R')
+  assert.equal(shiftF3.name, 'f3')
+  assert.equal(shiftF3.modifiers.shift, true)
+  assert.deepEqual(keyEvent('\x1b[Z'), {
+    type: 'key', text: null, name: 'tab',
+    modifiers: {ctrl: false, shift: true, meta: false, super: false},
+    eventType: 1, sequence: '\x1b[Z',
+  })
+})
+
 test('legacy: alt+char sets meta and ESC ESC yields escape then escape', () => {
   const altA = keyEvent('\x1ba')
   assert.equal(altA.text, 'a')
@@ -133,12 +154,23 @@ test('kitty: plain letter with text-as-codepoints and modifiers', () => {
   assert.equal(shiftA.text, 'a')
   assert.equal(shiftA.modifiers.shift, true)
   assert.equal(shiftA.eventType, 2)
-  const shiftedText = keyEvent('\x1b[97;2:1:65u')
+  const shiftedText = keyEvent('\x1b[97;2:1;65u')
   assert.equal(shiftedText.text, 'A')
   assert.equal(shiftedText.modifiers.shift, true)
-  const ctrlAlt = keyEvent('\x1b[99;7:1:3u')
+  assert.equal(shiftedText.eventType, 1)
+  const ctrlAlt = keyEvent('\x1b[99;7:1;3u')
   assert.equal(ctrlAlt.text, '\x03')
   assert.deepEqual(ctrlAlt.modifiers, {ctrl: true, shift: false, meta: true, super: false})
+  const bareText = keyEvent('\x1b[97;2;65u')
+  assert.equal(bareText.text, 'A')
+  assert.equal(bareText.modifiers.shift, true)
+  assert.equal(bareText.name, null)
+  const alternateCode = keyEvent('\x1b[97:65;2u')
+  assert.equal(alternateCode.text, 'a')
+  assert.equal(alternateCode.modifiers.shift, true)
+  const ctrlMetaText = keyEvent('\x1b[99;7;3u')
+  assert.equal(ctrlMetaText.text, '\x03')
+  assert.deepEqual(ctrlMetaText.modifiers, {ctrl: true, shift: false, meta: true, super: false})
   const superA = keyEvent('\x1b[97;9u')
   assert.equal(superA.modifiers.super, true)
   const metaA = keyEvent('\x1b[97;33u')
@@ -158,7 +190,13 @@ test('kitty: functional key codes, extra names and unsupported codes', () => {
     '57352': 'up', '57353': 'down', '57354': 'pageup', '57355': 'pagedown',
     '57356': 'home', '57357': 'end', '57358': 'capslock', '57360': 'numlock',
     '57361': 'printscreen', '57362': 'pause', '57363': 'menu',
-    '57364': 'f13', '57375': 'f24', '13': 'return', '27': 'escape', '9': 'tab',
+    '57364': 'f1', '57365': 'f2', '57366': 'f3', '57367': 'f4',
+    '57368': 'f5', '57369': 'f6', '57370': 'f7', '57371': 'f8',
+    '57372': 'f9', '57373': 'f10', '57374': 'f11', '57375': 'f12',
+    '57376': 'f13', '57377': 'f14', '57378': 'f15', '57379': 'f16',
+    '57380': 'f17', '57381': 'f18', '57382': 'f19', '57383': 'f20',
+    '57384': 'f21', '57385': 'f22', '57386': 'f23', '57387': 'f24',
+    '13': 'return', '27': 'escape', '9': 'tab',
     '127': 'backspace',
   }
   for (const [code, name] of Object.entries(mapping)) {
@@ -168,7 +206,7 @@ test('kitty: functional key codes, extra names and unsupported codes', () => {
   }
   assert.equal(keyEvent('\x1b[32u').text, ' ')
   assert.equal(keyEvent('\x1b[32u').name, null)
-  for (const code of ['57359', '57376', '57413']) {
+  for (const code of ['57359', '57388', '57413']) {
     const events = createInputParser().feed(`\x1b[${code}u`)
     assert.deepEqual(events, [{type: 'response', response: {type: 'unknown', sequence: `\x1b[${code}u`}}])
   }

@@ -97,9 +97,15 @@ function decodeCsiResponse(sequence: string): TerminalResponse | null {
       return {type: 'kittyFlags', flags: parts[0]}
     }
   }
-  if (final === 'R' && params.startsWith('?')) {
-    const parts = numericParams(params.slice(1))
+  if (final === 'R') {
+    // Both the plain DSR/CPR form and the DECXCPR form (`?` prefix) report
+    // the cursor position. The sole plain-form exception is the legacy
+    // modified-F3 ambiguity: `CSI 1 ; m R` with m in 2..16 is a key event,
+    // so it is declined here and decoded by the key decoder instead.
+    const isPrivate = params.startsWith('?')
+    const parts = numericParams(isPrivate ? params.slice(1) : params)
     if (parts !== null && parts.length === 2 && parts[0] !== undefined && parts[1] !== undefined) {
+      if (!isPrivate && parts[0] === 1 && parts[1] >= 2 && parts[1] <= 16) return null
       return {type: 'cursorPosition', row: parts[0], column: parts[1]}
     }
   }

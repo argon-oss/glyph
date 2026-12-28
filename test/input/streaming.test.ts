@@ -8,7 +8,7 @@ const MIXED = [
   '\x1b[200~inner\x1b[A\x1b[201~',
   '\x1b]11;rgb:0000/0000/0000\x07',
   '\x1b[<0;12;34M',
-  '\x1b[97;5:1:65u',
+  '\x1b[97;5:1;65u',
 ].join('')
 
 function decode(chunks: readonly string[]): InputEvent[] {
