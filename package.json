@@ -2,7 +2,7 @@
 	"name": "glyph",
 	"version": "0.0.0",
 	"description": "A terminal UI engine for React with a single runtime: react and its host-config reconciler",
-	"license": "MIT",
+	"license": "Apache-2.0",
 	"type": "module",
 	"engines": {
 		"node": ">=22"

@@ -121,4 +121,4 @@ Golden fixtures in `test/golden/` are the behavioral specification: input action
 
 ## License
 
-MIT
+[Apache License 2.0](./LICENSE). Copyright 2026 Argon OSS.
