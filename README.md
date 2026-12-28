@@ -147,4 +147,4 @@ Golden fixtures in `test/golden/` are the behavioral specification: input action
 
 ## Brand assets
 
-Organization brand assets are served from [`argon-cdn`](https://github.com/argon-oss/argon-cdn) through jsDelivr; dark and light avatars are available at `https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v1/avatar/avatar-{dark,light}.png`.
+Organization brand assets are served from [`argon-cdn`](https://github.com/argon-oss/argon-cdn) through jsDelivr; the site is dark-only and uses the dark avatar `https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v1/avatar/avatar-dark.png` (both `avatar-dark.png` and `avatar-light.png` live in argon-cdn for light surfaces).
