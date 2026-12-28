@@ -2,7 +2,7 @@
 
 A terminal UI engine for React with a single runtime: `react` and its host-config reconciler `react-reconciler`.
 
-`glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is not implemented yet.
+`glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is implemented in the text layer and applied by paint.
 
 > **Status:** implementation in progress. Built and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`) and the `input` parsers. Remaining: `input` dispatcher/focus/hit-test/selection, `components`, `hooks`, `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
 

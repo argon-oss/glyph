@@ -167,7 +167,7 @@ export function createParser(): Parser
 #### Cross-layer types
 
 - Geometry (`Point`, `Size`, `Rectangle`, `Edges`) lives in `src/layout/geometry.ts` and is exported from `src/layout/index.ts`. `termio` and `text` do not need it. `screen` and `frame` import it from `layout`.
-- `text` exports from `src/text/index.ts`: `stringWidth(text: string): number`, `wrapText(text: string, width: number, mode: TextWrapMode): string`, `expandTabs(text: string, width?: number): string`, `styleToSgr(...)`. Wrapping operates on plain text and returns a string; style mapping is done by `frame/paint.ts` from the DOM's text segments (the structured `StyledSegment` representation is not used yet). Bidi reordering (`text/bidi.ts`) is not implemented yet.
+- `text` exports from `src/text/index.ts`: `stringWidth(text: string): number`, `wrapText(text: string, width: number, mode: TextWrapMode): string`, `expandTabs(text: string, width?: number): string`, `styleToSgr(...)`, `reorderBidi(clusters: readonly string[], direction?: BidiDirection): BidiResult`, `mirrorCluster(cluster: string): string`. Wrapping operates on plain text and returns a string; style mapping is done by `frame/paint.ts` from the DOM's text segments (the structured `StyledSegment` representation is not used yet). Bidi reordering (`text/bidi.ts`) implements UAX #9 through L2 for a single paragraph, with mirroring reported as data.
 - `layout` exports `createLayoutNode()` and the `LayoutNode` interface. The interface is defined by the implementer from the properties `glyph` exposes; it must cover the `Styles` surface listed in `README`/`AGENTS` (`flexDirection`, `flexWrap`, `alignItems`, `justifyContent`, `gap`, margins, padding, borders, absolute positioning, min/max, percentages). No Yoga dependency.
 
 
@@ -185,7 +185,7 @@ Streaming, semantic parser for the terminal byte stream. Input is `string | Uint
 
 - `stringWidth`: grapheme clusters, East Asian wide, emoji sequences, combining marks. Own tables, generated from Unicode data files checked into the repo.
 - `wrapText`: word/char/truncate modes, wide-char aware, ANSI-agnostic (operates on styled segments, not escape strings).
-- `bidi`: UAX#9 reordering for RTL runs. **Not implemented yet** (tracked as debt; `stringWidth` and wrapping are bidi-unaware).
+- `bidi`: UAX#9 reordering for RTL runs, through L2 with mirroring reported as data. Wrapping still lays out in logical order; `frame/paint.ts` applies the reordering per painted line.
 - `tabstops`: tab expansion against stop columns.
 - `sgr`: converting structured `TextStyle` into escape sequences.
 
@@ -299,7 +299,7 @@ Also, whatever is claimed about `glyph` here must be true in the code. The clean
 Rewrite bottom-up in vertical slices, each with tests before the next begins:
 
 1. `termio/` — parser + SGR/CSI/OSC/DEC/ESC + golden tests.
-2. `text/` — width, wrap, bidi, tabs, SGR emission.
+2. `text/` — width, wrap, bidi, tabs, SGR emission. **Done.**
 3. `layout/` — flex engine. **Done.**
 4. `dom/` + `renderer/` — tree and reconciler host config. **Done.**
 5. `screen/` + `frame/` — grid, diff, serializer, DOM → screen paint. **Done.**
