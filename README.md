@@ -144,3 +144,7 @@ Golden fixtures in `test/golden/` are the behavioral specification: input action
 ## License
 
 [Apache License 2.0](./LICENSE). Copyright 2026 Argon OSS.
+
+## Brand assets
+
+Organization brand assets are served from [`argon-cdn`](https://github.com/argon-oss/argon-cdn) through jsDelivr; dark and light avatars are available at `https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v1/avatar/avatar-{dark,light}.png`.
