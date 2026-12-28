@@ -347,9 +347,9 @@ function createHostConfig(
       setTextNodeValue(textInstance, newText)
     },
     commitMount: () => undefined,
-    commitUpdate(instance, type, previousProps, nextProps) {
-      // `type` is the React type; a nested `glyph-text` instance is stored as
-      // `glyph-virtual-text`, so the DOM name is the element's own.
+    commitUpdate(instance, _type, previousProps, nextProps) {
+      // The React type is irrelevant here; a nested `glyph-text` instance is
+      // stored as `glyph-virtual-text`, so the DOM name is the element's own.
       updateProps(instance, instance.nodeName, previousProps, nextProps)
     },
     hideInstance(instance) {

@@ -61,7 +61,6 @@ export function mount(node: ReactNode, options: {silentErrors?: boolean} = {}): 
       record(recoverable, error, info)
     },
   })
-  const element: DOMElement = root.element
   root.render(node)
   const nodes = (): DOMNode[] => {
     const out: DOMNode[] = []

@@ -5,7 +5,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {defaultStyle, type TextStyle} from '../../src/termio/index.ts'
-import {createScreen} from '../../src/screen/index.ts'
 import type {Patch} from '../../src/screen/index.ts'
 import {emptyFrame, serializeFrame, type Frame} from '../../src/frame/index.ts'
 

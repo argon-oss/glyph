@@ -67,12 +67,10 @@ function boom(message: string): () => never {
 
 test('a startTransition from a layout effect is committed before discreteUpdates returns', () => {
   let setGo: (go: boolean) => void = () => undefined
-  let setN: (n: number) => void = () => undefined
   function App(): ReturnType<typeof h> {
     const [go, setGoState] = useState(false)
     const [n, setNState] = useState(0)
     setGo = setGoState
-    setN = setNState
     useLayoutEffect(() => {
       if (go) startTransition(() => setNState(1))
     }, [go])

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {Component, Suspense, createElement as h, startTransition, use, useState} from 'react'
 import type {ReactNode} from 'react'
 import {elements, find, mount} from './helpers.ts'
-import type {DOMElement} from '../../src/dom/index.ts'
 import {LayoutDisplay} from '../../src/layout/index.ts'
 
 /**

@@ -141,7 +141,7 @@ export class StreamingTokenizer implements Tokenizer {
         return this.stepString(code, char, tokens)
 
       case 'stringEscape':
-        return this.stepStringEscape(code, char, tokens)
+        return this.stepStringEscape(char, tokens)
     }
   }
 
@@ -277,7 +277,7 @@ export class StreamingTokenizer implements Tokenizer {
     return true
   }
 
-  private stepStringEscape(code: number, char: string, tokens: Token[]): boolean {
+  private stepStringEscape(char: string, tokens: Token[]): boolean {
     if (char === '\\') {
       this.sequence += char
       this.emitSequence(tokens)
