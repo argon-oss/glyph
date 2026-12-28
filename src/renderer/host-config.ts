@@ -16,7 +16,7 @@ import {createContext} from 'react'
 import type {ReactNode} from 'react'
 import createReconciler from 'react-reconciler'
 import type ReactReconciler from 'react-reconciler'
-import {ConcurrentRoot, DefaultEventPriority, NoEventPriority} from 'react-reconciler/constants.js'
+import {ConcurrentRoot, DefaultEventPriority, DiscreteEventPriority, NoEventPriority} from 'react-reconciler/constants.js'
 import {
   appendChild,
   createElement,
@@ -56,22 +56,26 @@ type RendererState = {
   /** Update priority stored by React through `setCurrentUpdatePriority`. */
   priority: number
   readonly microtasks: ReturnType<typeof createMicrotaskQueue>
+  /**
+   * The first error a user callback (or an uncaught error with no callback)
+   * produced inside React's commit bookkeeping. It is rethrown by the
+   * renderer call that triggered it, after React has finished unwinding, so
+   * a throwing callback can never leave the reconciler wedged.
+   */
+  deferredError: DeferredError | null
+  /** True while the renderer itself is driving React work to quiescence. */
+  settling: boolean
 }
+
+type DeferredError = {readonly error: unknown}
 
 type ErrorInfo = {componentStack?: string | null}
 
-function deferredThrow(error: unknown): void {
-  // No callback was installed for this error class. Fail loud on the next
-  // macrotask instead of swallowing it; tests and sessions install callbacks.
-  setTimeout(() => {
-    throw error
-  }, 0)
-}
+/** Upper bound on settle passes; past it the tree is scheduling work forever. */
+const MAX_FLUSH_ITERATIONS = 100
 
-function errorReporter(
-  callback: ((error: unknown, info: ErrorInfo) => void) | undefined,
-): (error: unknown, info: ErrorInfo) => void {
-  return callback ?? ((error) => deferredThrow(error))
+function deferError(state: RendererState, error: unknown): void {
+  if (state.deferredError === null) state.deferredError = {error}
 }
 
 function consoleFor(methodName: string): (...args: unknown[]) => void {
@@ -183,7 +187,16 @@ function createHostConfig(
     getPublicInstance: (instance) => instance,
     prepareForCommit: () => null,
     resetAfterCommit: () => {
-      callbacks.onCommit()
+      // The user's callback must not throw through React's commit stack:
+      // the reconciler does not unwind its flush bookkeeping when this hook
+      // throws, which wedges every later commit. Capture the error and let
+      // the renderer call that drove the commit rethrow it once React is
+      // clean (see `throwDeferredError`).
+      try {
+        callbacks.onCommit()
+      } catch (error) {
+        deferError(state, error)
+      }
     },
     preparePortalMount: () => undefined,
     scheduleTimeout: (callback, delay) => setTimeout(callback, delay),
@@ -266,7 +279,16 @@ function createHostConfig(
       state.priority = priority
     },
     getCurrentUpdatePriority: () => state.priority,
-    resolveUpdatePriority: () => (state.priority === NoEventPriority ? DefaultEventPriority : state.priority),
+    // While the renderer is settling, every update React asks us to lane is
+    // admitted at the discrete (sync-flushable) lane: passive effects run at
+    // default priority, and a default-lane update would otherwise sit in
+    // React's Scheduler past the synchronous flush this renderer promises.
+    resolveUpdatePriority: () =>
+      state.settling
+        ? DiscreteEventPriority
+        : state.priority === NoEventPriority
+          ? DefaultEventPriority
+          : state.priority,
     resetFormInstance: () => undefined,
     // Post-paint work in a terminal is the commit itself: the frame is already
     // on its way when the commit ends, so the callback runs immediately.
@@ -310,28 +332,103 @@ function createHostConfig(
 
 export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
   const element = createElement('glyph-root')
-  const state: RendererState = {priority: NoEventPriority, microtasks: createMicrotaskQueue()}
+  const state: RendererState = {
+    priority: NoEventPriority,
+    microtasks: createMicrotaskQueue(),
+    deferredError: null,
+    settling: false,
+  }
   const config = createHostConfig(callbacks, state)
   const reconciler = createReconciler(config)
+
+  // Absent caught/recoverable callbacks are inert: a boundary already handled
+  // a caught error, and a recoverable error needs no action. A supplied
+  // callback that throws is captured into the deferred channel, never thrown
+  // back into React's bookkeeping.
+  const reportCaughtError = (error: unknown, info: ErrorInfo): void => {
+    const callback = callbacks.onCaughtError
+    if (callback === undefined) return
+    try {
+      callback(error, info)
+    } catch (thrown) {
+      deferError(state, thrown)
+    }
+  }
+  const reportRecoverableError = (error: unknown, info: ErrorInfo): void => {
+    const callback = callbacks.onRecoverableError
+    if (callback === undefined) return
+    try {
+      callback(error, info)
+    } catch (thrown) {
+      deferError(state, thrown)
+    }
+  }
+  // An uncaught error with no callback fails loud, but synchronously: it is
+  // deferred like any callback throw and rethrown by the driving call.
+  const reportUncaughtError = (error: unknown, info: ErrorInfo): void => {
+    const callback = callbacks.onUncaughtError
+    if (callback === undefined) {
+      deferError(state, error)
+      return
+    }
+    try {
+      callback(error, info)
+    } catch (thrown) {
+      deferError(state, thrown)
+    }
+  }
+
   const handle = createContainer(
     reconciler,
     element,
-    errorReporter(callbacks.onUncaughtError),
-    errorReporter(callbacks.onCaughtError),
-    errorReporter(callbacks.onRecoverableError),
+    reportUncaughtError,
+    reportCaughtError,
+    reportRecoverableError,
   )
 
-  // A transition is queued on React's root-schedule microtask. Inside
-  // `flushSyncFromReconciler` the renderer drains that queue, so the root is
-  // scheduled and React's sync-lane flush commits the transition before this
-  // returns. `flushPassiveEffects` runs effects the commit scheduled, which
-  // keeps layout/effect callbacks from sliding to a later task.
+  const throwDeferredError = (): void => {
+    const deferred = state.deferredError
+    if (deferred === null) return
+    state.deferredError = null
+    throw deferred.error
+  }
+
+  // Drives React work until the root is quiescent. One pass drains the
+  // root-schedule microtasks, flushes sync work, then passive effects. Any
+  // of those can schedule more work (a setState or startTransition from a
+  // layout or passive effect), so the pass repeats while work was done or
+  // new microtasks were queued, up to a bound that names the likely cause.
+  const settle = (): void => {
+    state.settling = true
+    try {
+      for (let iteration = 0; iteration < MAX_FLUSH_ITERATIONS; iteration++) {
+        let didWork = false
+        reconciler.flushSyncFromReconciler(() => {
+          // Sync work first: its layout effects may start transitions, and
+          // draining first would run React's schedule callback, which
+          // clears the event-transition lane those transitions rely on for
+          // eager admission. The second flush admits whatever the drained
+          // schedule callback left sync.
+          reconciler.flushSyncWork()
+          if (state.microtasks.drain()) didWork = true
+          reconciler.flushSyncWork()
+        })
+        if (reconciler.flushPassiveEffects()) didWork = true
+        if (state.microtasks.size() > 0) didWork = true
+        if (!didWork) return
+      }
+      throw new Error(
+        `glyph: flush did not settle after ${MAX_FLUSH_ITERATIONS} iterations; ` +
+          'an effect or render is likely scheduling updates unconditionally',
+      )
+    } finally {
+      state.settling = false
+    }
+  }
+
   const flush = (): void => {
-    reconciler.flushSyncFromReconciler(() => {
-      state.microtasks.drain()
-      reconciler.flushSyncWork()
-    })
-    reconciler.flushPassiveEffects()
+    settle()
+    throwDeferredError()
   }
 
   return {
@@ -346,10 +443,19 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
     },
     flushSync: flush,
     discreteUpdates(fn: () => void): void {
+      // The caller's throw is captured, not propagated through React's
+      // discrete-update bookkeeping, so queued work still settles and the
+      // root stays usable; it is rethrown once the root is quiescent.
+      const failures: DeferredError[] = []
       reconciler.flushSyncFromReconciler(() => {
         reconciler.discreteUpdates(
           () => {
-            fn()
+            try {
+              fn()
+            } catch (error) {
+              failures.push({error})
+            }
+            reconciler.flushSyncWork()
             state.microtasks.drain()
             reconciler.flushSyncWork()
           },
@@ -359,7 +465,10 @@ export function buildRenderer(callbacks: RendererCallbacks): GlyphRoot {
           undefined,
         )
       })
-      reconciler.flushPassiveEffects()
+      settle()
+      const failure = failures[0]
+      if (failure !== undefined) throw failure.error
+      throwDeferredError()
     },
   }
 }

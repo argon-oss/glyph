@@ -7,24 +7,43 @@
  * explicit queue and `drain()` runs them on demand (the session does this at
  * the end of an event). If nobody drains, the queued `queueMicrotask` runs
  * them at the normal microtask checkpoint, so React's scheduling is unchanged.
+ *
+ * Invariant: a throwing callback never strands the rest of the queue. The
+ * throwing callback is consumed, the remainder is rescheduled on a native
+ * microtask, and the error propagates to the drainer.
  */
 export type MicrotaskQueue = {
   readonly schedule: (fn: () => unknown) => void
-  /** Run every queued microtask now; a no-op when nothing is queued. */
-  readonly drain: () => void
+  /** Run every queued microtask now; reports whether anything ran. */
+  readonly drain: () => boolean
+  /** How many callbacks are still queued. */
+  readonly size: () => number
 }
 
 export function createMicrotaskQueue(): MicrotaskQueue {
   const pending: (() => unknown)[] = []
   let scheduled = false
 
-  const drain = (): void => {
-    if (!scheduled) return
+  const drain = (): boolean => {
+    if (!scheduled) return false
     scheduled = false
-    while (pending.length > 0) {
-      const next = pending.shift()
-      if (next !== undefined) next()
+    let ran = false
+    try {
+      while (pending.length > 0) {
+        const next = pending.shift()
+        if (next !== undefined) {
+          ran = true
+          next()
+        }
+      }
+    } catch (error) {
+      if (pending.length > 0 && !scheduled) {
+        scheduled = true
+        queueMicrotask(drain)
+      }
+      throw error
     }
+    return ran
   }
 
   return {
@@ -35,5 +54,6 @@ export function createMicrotaskQueue(): MicrotaskQueue {
       queueMicrotask(drain)
     },
     drain,
+    size: () => pending.length,
   }
 }

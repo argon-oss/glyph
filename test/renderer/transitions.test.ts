@@ -86,7 +86,7 @@ test('an event handler can start a transition inside discreteUpdates and flushSy
   assert.equal(m.commits(), 2)
 })
 
-test('discrete setState and a transition in the same event commit in one commit', () => {
+test('discrete setState and a transition in the same event both commit before it returns', () => {
   const app = counter(0)
   const m = mount(app.render())
   m.root.discreteUpdates(() => {
@@ -94,7 +94,11 @@ test('discrete setState and a transition in the same event commit in one commit'
     startTransition(() => app.set((previous) => previous + 1))
   })
   assert.equal(m.text(), 'value=6')
-  assert.equal(m.commits(), 2)
+  // The sync lane commits first and the eager transition admission commits
+  // second, in the same discreteUpdates call: flushing sync work first is
+  // what preserves a transition lane allocated by a layout effect during
+  // that commit, which the schedule callback would otherwise clear.
+  assert.equal(m.commits(), 3)
 })
 
 test('a transition does not leave the previous UI visible after discreteUpdates returns', () => {
