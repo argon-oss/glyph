@@ -231,6 +231,18 @@ test('a fractional borderText offset is floored before painting', () => {
   assert.equal(row(painted, 0), '┌ab──────┐')
 })
 
+test('a non-finite borderText offset set directly on the DOM paints at the start instead of vanishing', () => {
+  for (const offset of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const boxElement = box({
+      border: 'single',
+      borderText: {text: 'ab', offset, align: 'start'},
+      layout: {width: 10, height: 3, position: 'absolute', top: 0, left: 0},
+    })
+    const painted = paint(root(boxElement), {width: 10, height: 3})
+    assert.equal(row(painted, 0), '┌ab──────┐', `offset ${offset}`)
+  }
+})
+
 test('a 1-wide box with only the right side enabled draws the right glyphs', () => {
   const rightOnly = box({
     border: 'single',

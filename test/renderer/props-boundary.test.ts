@@ -264,6 +264,18 @@ test('border decorations validate their nested shapes', () => {
   assert.equal(noSelect.message, 'glyph: style.noSelect must be one of "from-left-edge", got "everywhere"')
 })
 
+test('non-finite and non-integer borderText offsets are rejected', () => {
+  const nan = recordedError(h('glyph-box', {style: {borderText: {text: 'x', offset: Number.NaN}}}))
+  assert.ok(nan instanceof TypeError)
+  assert.equal(nan.message, 'glyph: style.borderText.offset must be a finite number, got NaN')
+  const infinity = recordedError(h('glyph-box', {style: {borderText: {text: 'x', offset: Number.POSITIVE_INFINITY}}}))
+  assert.ok(infinity instanceof TypeError)
+  assert.equal(infinity.message, 'glyph: style.borderText.offset must be a finite number, got Infinity')
+  const fractional = recordedError(h('glyph-box', {style: {borderText: {text: 'x', offset: 1.5}}}))
+  assert.ok(fractional instanceof TypeError)
+  assert.equal(fractional.message, 'glyph: style.borderText.offset must be an integer, got 1.5')
+})
+
 test('a full valid style passes validation and reaches the DOM unchanged', () => {
   const style = {
     layout: {display: 'none', position: 'absolute', width: '50%', minWidth: 10, flexBasis: 'content'},

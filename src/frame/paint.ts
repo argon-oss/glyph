@@ -267,7 +267,11 @@ function paintBorderText(
   const cleaned = stripControls(borderText.text)
   const textWidth = stringWidth(cleaned)
   const align = borderText.align ?? 'center'
-  const offset = Math.floor(borderText.offset ?? 0)
+  // The renderer rejects non-finite offsets, but `dom.setStyle` accepts any
+  // style object, so a non-finite value coerces to 0 here instead of
+  // propagating NaN and silently dropping the border text.
+  const rawOffset = borderText.offset ?? 0
+  const offset = Number.isFinite(rawOffset) ? Math.floor(rawOffset) : 0
   const text = textWidth > innerWidth ? cutToColumns(cleaned, innerWidth) : cleaned
   if (text === '') return
   let start: number

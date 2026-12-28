@@ -184,6 +184,13 @@ function requireFiniteNumber(path: string, value: unknown): void {
   }
 }
 
+function requireInteger(path: string, value: unknown): void {
+  requireFiniteNumber(path, value)
+  if (!Number.isInteger(value)) {
+    throw new TypeError(`glyph: ${path} must be an integer, got ${describe(value)}`)
+  }
+}
+
 function requireEnum(path: string, value: unknown, allowed: readonly string[]): void {
   if (typeof value !== 'string' || !allowed.includes(value)) {
     const list = allowed.map((entry) => JSON.stringify(entry)).join(', ')
@@ -283,7 +290,7 @@ function validateBorderText(path: string, value: unknown): void {
   if (borderText['align'] !== undefined) {
     requireEnum(`${path}.align`, borderText['align'], ['start', 'center', 'end'])
   }
-  if (borderText['offset'] !== undefined) requireFiniteNumber(`${path}.offset`, borderText['offset'])
+  if (borderText['offset'] !== undefined) requireInteger(`${path}.offset`, borderText['offset'])
   if (borderText['color'] !== undefined) validateColor(`${path}.color`, borderText['color'])
   if (borderText['dim'] !== undefined) requireBoolean(`${path}.dim`, borderText['dim'])
 }
