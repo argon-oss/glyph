@@ -11,13 +11,11 @@ import {
   AppContext,
   SelectionContext,
   StdinContext,
-  StdoutContext,
   TerminalContext,
   TimingContext,
   type AppContextValue,
   type SelectionContextValue,
   type StdinContextValue,
-  type StdoutContextValue,
   type TerminalContextValue,
   type TimingContextValue,
 } from './contexts.ts'
@@ -37,10 +35,6 @@ export function useAppContext(): AppContextValue {
 
 export function useStdinContext(): StdinContextValue {
   return useRequired(StdinContext, 'useStdin')
-}
-
-export function useStdoutContext(): StdoutContextValue {
-  return useRequired(StdoutContext, 'useStdout')
 }
 
 export function useSelectionContext(): SelectionContextValue {
