@@ -433,3 +433,84 @@ test('overflow hidden fully clips a child outside the window: no paint, no rect'
   assert.deepEqual(cell(painted, 0, 0).style.bg, GREEN)
   assert.deepEqual(cell(painted, 3, 0).style.bg, defaultStyle().bg)
 })
+
+test('overflow hidden truncates a clipped border from the real rect, never redrawing it at the clip edge', () => {
+  // Clipper height 2 at rows 0..1; a 4x4 bordered child sits at absolute
+  // top=-1, so its top row is above the clip and only the middle rows show.
+  const child = box({border: 'single', layout: {width: 4, height: 4, position: 'absolute', top: -1, left: 0}}, textBox('hi', {layout: {width: 2, height: 1}}))
+  const clipper = box({layout: {width: 4, height: 2, overflow: 'hidden'}}, child)
+  const painted = paint(root(clipper), {width: 6, height: 5})
+  assert.equal(row(painted, 0), '\u2502hi\u2502  ')
+  assert.equal(row(painted, 1), '\u2502  \u2502  ')
+  // The remaining cells stay blank: no bottom border leaks into row 2.
+  assert.equal(row(painted, 2), '      ')
+})
+
+test('overflow hidden cuts the bottom side of a clipped border at the clip edge', () => {
+  // Clipper height 2 at rows 0..1; a 4x3 bordered child at top=0 shows its
+  // top line and one middle row; the bottom line lies outside the clip.
+  const child = box({border: 'single', layout: {width: 4, height: 3, position: 'absolute', top: 0, left: 0}})
+  const clipper = box({layout: {width: 6, height: 2, overflow: 'hidden'}}, child)
+  const painted = paint(root(clipper), {width: 6, height: 3})
+  assert.equal(row(painted, 0), '\u250c\u2500\u2500\u2510  ')
+  assert.equal(row(painted, 1), '\u2502  \u2502  ')
+  assert.equal(row(painted, 2), '      ')
+})
+
+test('overflow hidden clips left and right border sides independently', () => {
+  // Clipper is columns 0..2. A 4x3 bordered child starts at column -1, so its
+  // left side and left corners lie outside the clip while its right side
+  // (column 2) stays; the top line begins with the edge glyph, not a corner.
+  const child = box({border: 'single', layout: {width: 4, height: 3, position: 'absolute', top: 0, left: -1}})
+  const leftClipper = box({layout: {width: 3, height: 3, overflow: 'hidden'}}, child)
+  const leftPainted = paint(root(leftClipper), {width: 6, height: 3})
+  assert.equal(row(leftPainted, 0), '\u2500\u2500\u2510   ')
+  assert.equal(row(leftPainted, 1), '  \u2502   ')
+  assert.equal(row(leftPainted, 2), '\u2500\u2500\u2518   ')
+
+  // Clipper is columns 0..1; the 4-wide child's right side and right corners
+  // lie outside, so the top line is just the edge glyphs.
+  const rightClipper = box({layout: {width: 2, height: 3, overflow: 'hidden'}}, box({border: 'single', layout: {width: 4, height: 3, position: 'absolute', top: 0, left: 0}}))
+  const rightPainted = paint(root(rightClipper), {width: 6, height: 3})
+  assert.equal(row(rightPainted, 0), '\u250c\u2500    ')
+  assert.equal(row(rightPainted, 1), '\u2502     ')
+  assert.equal(row(rightPainted, 2), '\u2514\u2500    ')
+})
+
+test('overflow hidden keeps a corner only when both adjacent sides are inside the clip', () => {
+  // Clipper is column 0 only: the left side and the left corners are inside,
+  // the horizontal edges are cut after one cell.
+  const child = box({border: 'single', layout: {width: 4, height: 3, position: 'absolute', top: 0, left: 0}})
+  const clipper = box({layout: {width: 1, height: 3, overflow: 'hidden'}}, child)
+  const painted = paint(root(clipper), {width: 4, height: 3})
+  assert.equal(row(painted, 0), '\u250c   ')
+  assert.equal(row(painted, 1), '\u2502   ')
+  assert.equal(row(painted, 2), '\u2514   ')
+})
+
+test('a wide cluster straddling the left clip edge is dropped whole', () => {
+  // The clipper's clip is its border box, columns 0..3 (padding is inside it).
+  // The text box is positioned relative to the clipper's origin.
+  const clippedRow = (content: string, left: number): Painted =>
+    paint(root(box({layout: {width: 4, height: 1, overflow: 'hidden'}}, textBox(content, {layout: {width: 6, height: 1, position: 'absolute', top: 0, left}}))), {width: 5, height: 1})
+  // left=-1: the wide cluster occupies columns -1..0 and straddles the left
+  // clip edge at column 0, so it is dropped whole; the following 'b' paints
+  // at column 1.
+  const straddle = clippedRow('\u4e2db', -1)
+  assert.equal(row(straddle, 0), ' b   ')
+  assert.equal(cell(straddle, 0, 0).text, ' ')
+  // left=0: the wide cluster occupies columns 0..1, fully inside the clip,
+  // so it paints intact and 'b' follows at column 2.
+  const inside = clippedRow('\u4e2db', 0)
+  // Cell 1 is the trailing half of the wide cluster, reported as a blank.
+  assert.equal(row(inside, 0), '\u4e2d b  ')
+  assert.equal(cell(inside, 0, 0).text, '\u4e2d')
+  assert.equal(cell(inside, 0, 0).width, 2)
+  // left=-2: the wide cluster occupies columns -2..-1, wholly left of the
+  // clip, so it is skipped and 'b' paints at column 0.
+  const skipped = clippedRow('\u4e2db', -2)
+  assert.equal(row(skipped, 0), 'b    ')
+  // left=-6: the whole text is left of the clip; nothing paints.
+  const outside = clippedRow('\u4e2db', -6)
+  assert.equal(row(outside, 0), '     ')
+})

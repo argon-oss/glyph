@@ -24,8 +24,11 @@
  *   padding box (border box minus borders). Clipping is applied per write:
  *   rows outside the clip are skipped, and a cluster that would straddle the
  *   clip's left or right edge is dropped whole (never a partial wide pair),
- *   so cells outside the clip keep whatever earlier siblings painted. Hit
- *   rects of clipped descendants are intersected with the clip.
+ *   so cells outside the clip keep whatever earlier siblings painted. A
+ *   clipped border is truncated from the real border box: sides and corners
+ *   outside the clip are skipped and horizontal lines are cut at the clip
+ *   edge, never redrawn around the intersection. Hit rects of clipped
+ *   descendants are intersected with the clip.
  */
 
 import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
@@ -325,6 +328,7 @@ function paintBorderText(
   sides: Record<BorderSide, boolean>,
   borderText: BorderText,
   effectiveBackground: Color | undefined,
+  clip: Rectangle | null,
 ): void {
   const position = borderText.position ?? 'top'
   const insetLeft = sides.left ? 1 : 0
@@ -353,10 +357,36 @@ function paintBorderText(
         : Math.floor((innerWidth - textWidth) / 2)
     start = Math.max(0, Math.min(raw, innerWidth - textWidth))
   }
-  setText(screen, lineStart + start, row, text, borderTextStyle(borderText, style, position, effectiveBackground))
+  writeClipped(
+    screen,
+    lineStart + start,
+    row,
+    text,
+    borderTextStyle(borderText, style, position, effectiveBackground),
+    undefined,
+    clip,
+  )
 }
 
-function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle, effectiveBackground: Color | undefined): void {
+/** True when the cell column/row lies inside `clip` (null means unclipped). */
+function inClip(clip: Rectangle | null, x: number, y: number): boolean {
+  if (clip === null) return true
+  return x >= clip.x && x < clip.x + clip.width && y >= clip.y && y < clip.y + clip.height
+}
+
+/**
+ * Draw the border around the real (unclipped) border box `rect`. Clipping
+ * truncates the real sides: a side or corner outside `clip` is skipped, a
+ * horizontal line is cut at the clip edges, and no side is ever redrawn
+ * around the intersected rectangle.
+ */
+function paintBorder(
+  screen: Screen,
+  element: DOMElement,
+  rect: Rectangle,
+  effectiveBackground: Color | undefined,
+  clip: Rectangle | null,
+): void {
   const style = element.style
   if (style.border === undefined) return
   if (rect.width <= 0 || rect.height <= 0) return
@@ -366,29 +396,35 @@ function paintBorder(screen: Screen, element: DOMElement, rect: Rectangle, effec
   const bottomRow = sides.bottom ? rect.y + rect.height - 1 : undefined
   const hasBottomLine = bottomRow !== undefined && bottomRow !== topRow
   if (topRow !== undefined) {
-    setText(screen, rect.x, topRow, horizontalLine(rect.width, glyphs, sides, 'top'), sideTextStyle(style, 'top', effectiveBackground))
+    writeClipped(screen, rect.x, topRow, horizontalLine(rect.width, glyphs, sides, 'top'), sideTextStyle(style, 'top', effectiveBackground), undefined, clip)
   }
   if (hasBottomLine && bottomRow !== undefined) {
-    setText(
+    writeClipped(
       screen,
       rect.x,
       bottomRow,
       horizontalLine(rect.width, glyphs, sides, 'bottom'),
       sideTextStyle(style, 'bottom', effectiveBackground),
+      undefined,
+      clip,
     )
   }
   const rightX = rect.x + rect.width - 1
   const firstMiddle = sides.top ? rect.y + 1 : rect.y
   const lastMiddle = sides.bottom ? rect.y + rect.height - 1 : rect.y + rect.height
   for (let row = firstMiddle; row < lastMiddle; row++) {
-    if (sides.left) setText(screen, rect.x, row, glyphs.left, sideTextStyle(style, 'left', effectiveBackground))
-    if (sides.right && (rightX !== rect.x || !sides.left)) setText(screen, rightX, row, glyphs.right, sideTextStyle(style, 'right', effectiveBackground))
+    if (sides.left && inClip(clip, rect.x, row)) {
+      setText(screen, rect.x, row, glyphs.left, sideTextStyle(style, 'left', effectiveBackground))
+    }
+    if (sides.right && (rightX !== rect.x || !sides.left) && inClip(clip, rightX, row)) {
+      setText(screen, rightX, row, glyphs.right, sideTextStyle(style, 'right', effectiveBackground))
+    }
   }
   const borderText = style.borderText
   if (borderText === undefined) return
   const position = borderText.position ?? 'top'
   const painted = position === 'top' ? topRow !== undefined : hasBottomLine
-  if (painted) paintBorderText(screen, rect, style, sides, borderText, effectiveBackground)
+  if (painted) paintBorderText(screen, rect, style, sides, borderText, effectiveBackground, clip)
 }
 
 /**
@@ -750,7 +786,7 @@ function paintElement(
   if (style.backgroundColor !== undefined) {
     fillRows(ctx.screen, clipRect(rect, inheritedClip), backgroundStyle(style.backgroundColor))
   }
-  paintBorder(ctx.screen, element, clipRect(rect, inheritedClip), effectiveBackground)
+  paintBorder(ctx.screen, element, rect, effectiveBackground, inheritedClip)
   paintText(ctx.screen, element, rect, effectiveBackground, inheritedClip)
   const overflow = style.layout?.overflow ?? layout.getOverflow()
   const childClip = overflow === 'visible' ? inheritedClip : clipRect(paddingBox(element, rect), inheritedClip)
