@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Status &amp; roadmap — glyph | Argon OSS</title>
-<meta name="description" content="Current implementation status and next slices for glyph: 908 tests passing on this tree, engine layers, components and hooks built (task 0003 closed), session and public API still ahead.">
+<meta name="description" content="Current implementation status for glyph: 945 tests passing on this tree, every layer built, components and hooks reviewed (task 0003 closed), session and public API implemented and awaiting review.">
 <meta name="theme-color" content="#0e1116">
 <link rel="icon" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v3/favicon/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v3/favicon/favicon-32.png">
@@ -44,7 +44,7 @@
     <div class="wrap">
       <p class="eyebrow">Status / roadmap</p>
       <h1>Honest progress, bottom-up</h1>
-      <p class="lead">glyph is in progress and pre-release. The engine layers, components and hooks are built; the components and hooks passed review (task 0003 closed); the session is the remaining work. Nothing is published to npm yet, and <code>src/index.ts</code> is still <code>export {}</code>.</p>
+      <p class="lead">glyph is in progress and pre-release. Every layer is built: engine layers, components and hooks (reviewed, task 0003 closed) and the session with its public <code>src/index.ts</code> surface (task 0004, review pending). Nothing is published to npm yet.</p>
     </div>
   </section>
 
@@ -53,10 +53,10 @@
       <div class="section-head">
         <p class="eyebrow">Current state</p>
         <h2>Verified on this tree</h2>
-        <p>Last verification of this tree (2026-12-29): 908 tests pass, typecheck, lint and build pass (178 files checked by lint, 70 test files). CI is required on <code>main</code> before merge.</p>
+        <p>Last verification of this tree (2026-12-29): 945 tests pass; typecheck, lint, build and the dependency audit pass (182 files checked by lint, 71 test files). CI is required on <code>main</code> before merge.</p>
       </div>
       <div class="strip">
-        <div class="strip-item"><strong>908 tests</strong><span>Unit tests in 70 files plus golden fixtures via <code>node:test</code>.</span></div>
+        <div class="strip-item"><strong>945 tests</strong><span>Unit and integration tests in 71 files plus golden fixtures via <code>node:test</code>.</span></div>
         <div class="strip-item"><strong>2 frame fixtures</strong><span>Byte-level specifications in <code>test/golden/</code>.</span></div>
         <div class="strip-item"><strong>Four checks green</strong><span><code>npm test</code>, <code>typecheck</code>, <code>lint</code>, <code>build</code>.</span></div>
         <div class="strip-item"><strong>Node 22+</strong><span>ES2023 target, built-in type stripping, no build step for tests.</span></div>
@@ -85,18 +85,20 @@
             <li><strong>input</strong> — key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection and event-handler props (<code>onClick</code>, <code>onKeyDown</code>, focus, blur, paste, hover)</li>
             <li><strong>components</strong> — Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, <code>GlyphError</code>, stack-frame parser, session contexts and terminal claims</li>
             <li><strong>hooks</strong> — useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight</li>
+            <li><strong>session</strong> — <code>render</code>, <code>createRoot</code>, streams, raw mode, frame loop, terminal-state encoding, error boundary and cleanup</li>
+            <li><strong>Public <code>src/index.ts</code></strong> — the public API surface over the layers</li>
           </ul>
         </div>
         <div class="status-col next">
           <h3>Next</h3>
           <ul class="check-list todo">
-            <li><strong>session.ts</strong> — supplies the contexts, streams, lifecycle, error boundary and cancellation paths</li>
-            <li><strong>Public <code>src/index.ts</code></strong> — still <code>export {}</code>; no public API until this lands</li>
+            <li><strong>Session review</strong> — task 0004 is implemented and awaits review</li>
+            <li><strong>Byte-stream golden fixtures</strong> — session output fixtures in <code>test/golden/</code></li>
             <li><strong>npm release</strong> — not published</li>
           </ul>
         </div>
       </div>
-      <p class="status-note">The TSX sample on the <a href="./index.html#api">landing page</a> and the API section of the <a href="https://github.com/argon-oss/glyph#api-surface-target">README</a> describe the target public surface; the components and hooks exist, but <code>src/index.ts</code> does not export them yet.</p>
+      <p class="status-note">The TSX sample on the <a href="./index.html#api">landing page</a> and the API section of the <a href="https://github.com/argon-oss/glyph#api-surface">README</a> describe the public surface exported by <code>src/index.ts</code>; the package is not published to npm yet.</p>
     </div>
   </section>
 

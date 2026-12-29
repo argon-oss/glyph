@@ -4,7 +4,7 @@ A terminal UI engine for React with a single runtime: `react` and its host-confi
 
 `glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is implemented in the text layer and applied by paint, which drops removed formatting and zero-width bidi controls.
 
-> **Status:** implementation in progress. Built and reviewed (task 0003 closed): `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`), `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props), `components` (Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, `GlyphError`, stack-frame parser, session contexts, terminal claims) and `hooks` (useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight). Remaining: `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
+> **Status:** implementation in progress. All layers are implemented: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`), `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props), `components` (Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, `GlyphError`, stack-frame parser, session contexts, terminal claims), `hooks` (useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight) and the session (`render`, `createRoot`, `Instance`, `Root`, `Options`) exposed through `src/index.ts`; the components and hooks were reviewed clean (task 0003 closed) and the session layer (task 0004) awaits review. The package is not published to npm yet. The architecture is defined in [AGENTS.md](./AGENTS.md).
 
 ## Why
 
@@ -60,7 +60,7 @@ root.render(<App />);
 root.unmount();
 ```
 
-## API surface (target)
+## API surface
 
 ### Session
 
@@ -68,7 +68,7 @@ root.unmount();
 - `createRoot(options?) → Root` with `render`, `unmount`, `waitUntilExit`
 - `Instance`: `rerender`, `unmount`, `waitUntilExit`
 
-Options: `stdout`, `stdin`, `stderr`, `exitOnCtrlC`, `patchConsole`, `onFrame`.
+Options: `stdout`, `stdin`, `stderr` (structural stream handles defaulting to the process streams), `exitOnCtrlC` (default `true`: Ctrl+C input exits before reaching the app), `patchConsole` (default `false`: route `console` writes through the session and force a full repaint), `onFrame` (called with `FrameDiagnostics` for every emitted frame). The viewport comes from `stdout.columns`/`rows` (`80x24` when absent) and follows `resize` events. The first `render` attaches the stdin and resize listeners; unmount, `useApp().exit` and Ctrl+C remove them, cancel timers, release raw mode and resolve `waitUntilExit` once. An uncaught component error replaces the tree with `ErrorOverview` (source excerpts read with `node:fs`) and keeps the session alive; `exit(error)` writes the error to `stderr`.
 
 ### Components
 
@@ -106,7 +106,8 @@ src/
   input/      key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection, handler props
   components/ React components, session contexts, terminal claims, GlyphError, stack-frame parser, ErrorOverview
   hooks/      React hooks over the contexts (input, selection, terminal, timing)
-  session.ts  the single stateful boundary (not started)
+  session.ts  the single stateful boundary: streams, raw mode, input dispatch, frame loop, terminal state, error boundary
+  index.ts    public API surface (the only package entry)
 scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
 docs/         architectural decisions and agent briefs

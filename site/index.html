@@ -147,9 +147,9 @@
 
 <span class="fn">render</span>(&lt;<span class="fn">Counter</span> /&gt;);</code></pre>
         <aside class="aside-card">
-          <h3>Target surface, not a released API</h3>
-          <p><code>components/</code> and <code>hooks/</code> are built; <code>session.ts</code> is next and <code>src/index.ts</code> is still <code>export {}</code>.</p>
-          <p>Read the full target API in the <a href="https://github.com/argon-oss/glyph#api-surface-target">README</a>, and see what is implemented on the <a href="./roadmap.html">status page</a>.</p>
+          <h3>Implemented, not yet released</h3>
+          <p>All layers are built, including <code>session.ts</code> and the public <code>src/index.ts</code> surface. The package is not published to npm yet, and the session layer awaits review.</p>
+          <p>Read the API in the <a href="https://github.com/argon-oss/glyph#api-surface">README</a>, and see the verification state on the <a href="./roadmap.html">status page</a>.</p>
         </aside>
       </div>
     </div>
@@ -191,7 +191,7 @@
       <div class="section-head">
         <p class="eyebrow">Status / roadmap</p>
         <h2>Honest progress, built bottom-up</h2>
-        <p>Implementation is in progress on <code>main</code>. The engine layers, components and hooks are built; components and hooks passed review (task 0003 closed); <code>session.ts</code> is next.</p>
+        <p>Implementation is in progress on <code>main</code>. Every layer is built; components and hooks passed review (task 0003 closed), and the session and public entry point are implemented (task 0004, review pending).</p>
       </div>
       <div class="grid-2 status-grid">
         <div class="status-col">
@@ -206,18 +206,20 @@
             <li><strong>input</strong> — parsers, dispatcher, focus, hit-test, selection and event-handler props</li>
             <li><strong>components</strong> — Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, <code>GlyphError</code>, stack-frame parser and the session contexts</li>
             <li><strong>hooks</strong> — useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight</li>
+            <li><strong>session</strong> — <code>render</code>, <code>createRoot</code>, streams, raw mode, frame loop, terminal-state encoding and the error boundary</li>
+            <li><strong>Public <code>src/index.ts</code></strong> — the public API surface over the layers</li>
           </ul>
         </div>
         <div class="status-col next">
           <h3>Next</h3>
           <ul class="check-list todo">
-            <li><strong>session.ts</strong> — the session that supplies the contexts, streams, lifecycle and the error boundary</li>
-            <li><strong>Public <code>src/index.ts</code></strong> — still <code>export {}</code>; no usable public API yet</li>
+            <li><strong>Session review</strong> — task 0004 is implemented and awaits review</li>
+            <li><strong>Byte-stream golden fixtures</strong> — session output fixtures in <code>test/golden/</code></li>
             <li><strong>Publishing</strong> — not published to npm</li>
           </ul>
         </div>
       </div>
-      <p class="status-note">Last verified on this tree: 908 tests, typecheck, lint and build pass (178 files checked by lint, 70 test files, 2 frame fixtures in <code>test/golden/</code>). CI is required on <code>main</code>, and golden fixtures are the behavioral specification.</p>
+      <p class="status-note">Last verified on this tree: 945 tests, typecheck, lint, build and the dependency audit pass (182 files checked by lint, 71 test files, 2 frame fixtures in <code>test/golden/</code>). CI is required on <code>main</code>, and golden fixtures are the behavioral specification.</p>
       <a class="more" href="./roadmap.html">Full status and development commands →</a>
     </div>
   </section>
