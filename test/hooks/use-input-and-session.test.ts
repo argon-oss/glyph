@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createElement} from 'react'
 import type {ReactElement} from 'react'
-import {Box, Text} from '../../src/components/index.ts'
+import {AppContext, Box, StdinContext, Text, type StdinContextValue} from '../../src/components/index.ts'
 import {useApp, useHasSelection, useInput, useSelection, useStdin, type InputKey} from '../../src/hooks/index.ts'
 import type {KeyEvent, KeyModifiers} from '../../src/input/index.ts'
 import {createFakeApp} from '../helpers/fake-app.ts'
@@ -189,6 +189,57 @@ test('useInput requires a stdin provider', () => {
   }
   const m = mount(createElement(Probe), {silentErrors: true})
   assert.equal((m.uncaught[0] as Error).message, 'glyph: useStdin must be used within a glyph app')
+})
+
+function mountWithStdin(stdin: StdinContextValue, options: {silentErrors?: boolean} = {}) {
+  const app = {exit: () => undefined}
+  function App(): ReactElement {
+    useInput(() => undefined)
+    return createElement(Box)
+  }
+  return mount(
+    createElement(AppContext.Provider, {value: app}, createElement(StdinContext.Provider, {value: stdin}, createElement(App))),
+    options,
+  )
+}
+
+test('useInput releases raw mode when subscribe throws', () => {
+  const rawCalls: boolean[] = []
+  const stdin: StdinContextValue = {
+    stdin: {isTTY: true},
+    isRawModeSupported: true,
+    isRawModeEnabled: false,
+    setRawMode(enabled) {
+      rawCalls.push(enabled)
+    },
+    subscribe() {
+      throw new Error('subscribe failed')
+    },
+  }
+  const m = mountWithStdin(stdin, {silentErrors: true})
+  assert.deepEqual(rawCalls, [true, false])
+  assert.equal((m.uncaught[0] as Error).message, 'subscribe failed')
+})
+
+test('useInput releases raw mode when unsubscribe throws during cleanup', () => {
+  const rawCalls: boolean[] = []
+  const stdin: StdinContextValue = {
+    stdin: {isTTY: true},
+    isRawModeSupported: true,
+    isRawModeEnabled: false,
+    setRawMode(enabled) {
+      rawCalls.push(enabled)
+    },
+    subscribe() {
+      return () => {
+        throw new Error('unsubscribe failed')
+      }
+    },
+  }
+  const m = mountWithStdin(stdin)
+  assert.deepEqual(rawCalls, [true])
+  assert.throws(() => m.unmount(), /unsubscribe failed/)
+  assert.deepEqual(rawCalls, [true, false])
 })
 
 test('useSelection and useHasSelection follow selection changes', () => {

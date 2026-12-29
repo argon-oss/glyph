@@ -4,7 +4,9 @@
  * Invariant: while `isActive` (default true) the hook is subscribed to the
  * stdin context's input subscription and, when the terminal supports it,
  * holds raw mode on. Both are released on unmount and when the hook becomes
- * inactive. The handler always sees the latest closure through a ref, so
+ * inactive, on every path: if subscribing throws, raw mode is released before
+ * the error propagates; if unsubscribing throws, raw mode is released in a
+ * `finally` before the error propagates. The handler always sees the latest closure through a ref, so
  * changing the callback never resubscribes. Key releases are ignored; only
  * presses and repeats reach the handler.
  */
@@ -88,14 +90,23 @@ export function useInput(handler: InputHandler, options?: UseInputOptions): void
   useEffect(() => {
     if (!active) return undefined
     if (rawModeSupported) setRawMode.current(true)
-    const unsubscribe = subscribe.current((event) => {
-      if (event.type !== 'key') return
-      if (event.eventType === 3) return
-      handlerRef.current(event.text ?? '', toInputKey(event))
-    })
-    return () => {
-      unsubscribe()
+    let unsubscribe: () => void
+    try {
+      unsubscribe = subscribe.current((event) => {
+        if (event.type !== 'key') return
+        if (event.eventType === 3) return
+        handlerRef.current(event.text ?? '', toInputKey(event))
+      })
+    } catch (error) {
       if (rawModeSupported) setRawMode.current(false)
+      throw error
+    }
+    return () => {
+      try {
+        unsubscribe()
+      } finally {
+        if (rawModeSupported) setRawMode.current(false)
+      }
     }
   }, [active, rawModeSupported])
 }
