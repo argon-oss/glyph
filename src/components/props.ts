@@ -60,6 +60,16 @@ function isNamedColor(value: string): value is NamedColor {
   return (NAMED_COLORS as readonly string[]).includes(value)
 }
 
+/**
+ * True for a fresh key press (kitty event type 1). Releases (type 3) and
+ * auto-repeats (type 2) are not presses, so focusable components that act on
+ * keys fire at most once per press. `useInput` ignores releases only and
+ * still delivers repeats as key events with their `eventType`.
+ */
+export function keyIsPress(event: {readonly eventType: 1 | 2 | 3}): boolean {
+  return event.eventType === 1
+}
+
 /** Resolve a color prop to a concrete `Color`; rejects unknown color names. */
 export function resolveColor(path: string, value: ColorValue): Color {
   if (typeof value !== 'string') return value
@@ -225,6 +235,8 @@ export function textStylesOf(p: TextStyleProps): TextStyles | undefined {
   return Object.keys(styles).length === 0 ? undefined : styles
 }
 
+const BORDER_SIDES: ReadonlySet<string> = new Set(['top', 'right', 'bottom', 'left'])
+
 /** Border props shared by `Box` and the components that render a box. */
 export type BorderProps = {
   borderStyle?: BorderStyle
@@ -283,6 +295,9 @@ function resolveBorderText(text: BorderText | undefined): BorderText | undefined
 function resolveBorderColors(
   colors: Partial<Record<BorderSide, ColorValue>>,
 ): Partial<Record<BorderSide, Color>> {
+  for (const key of Object.keys(colors)) {
+    if (!BORDER_SIDES.has(key)) throw new TypeError(`glyph: unknown border side "${key}" in borderColors`)
+  }
   return {
     ...(colors.top === undefined ? {} : {top: resolveColor('borderColors.top', colors.top)}),
     ...(colors.right === undefined ? {} : {right: resolveColor('borderColors.right', colors.right)}),

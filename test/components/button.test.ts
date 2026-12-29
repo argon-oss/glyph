@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Text} from '../../src/components/index.ts'
 import {Box, Button} from '../../src/components/index.ts'
-import {createDispatcher} from '../../src/input/index.ts'
-import type {KeyEvent, MouseEvent} from '../../src/input/index.ts'
+import {createDispatcher, createInputParser} from '../../src/input/index.ts'
+import type {InputEvent, KeyEvent, MouseEvent} from '../../src/input/index.ts'
 import {createElement} from 'react'
 import {invalid, mount} from '../helpers/components.ts'
 
@@ -63,4 +63,24 @@ test('Button honors tabIndex and rejects a missing onPress or unknown props', ()
   assert.equal(m.find('glyph-box').attributes.tabIndex, 3)
   assert.throws(() => mount(invalid(Button, {})), /requires an "onPress" function/)
   assert.throws(() => mount(invalid(Button, {onPress: () => undefined, bogus: 1})), /unknown prop "bogus" on <Button>/)
+})
+
+function parsed(sequence: string): InputEvent[] {
+  return createInputParser().feed(sequence)
+}
+
+test('Button ignores key releases and auto-repeats from the real kitty parser', () => {
+  let presses = 0
+  const m = mount(createElement(Button, {onPress: () => (presses += 1)}, createElement(Text, null, 'Go')))
+  const dispatcher = m.dispatcher()
+  dispatcher.focus.focus(m.find('glyph-box'))
+  // Kitty: CSI 13;1:3u is return release, CSI 13;1:2u is return repeat, CSI 13;1u is a press.
+  for (const event of [...parsed('\x1b[13;1:3u'), ...parsed('\x1b[13;1:2u'), ...parsed('\x1b[13;1u')]) dispatcher.handle(event)
+  assert.equal(presses, 1)
+  // Kitty text-as-codepoint space: CSI 32;1:3u is release, CSI 32;1u is a press.
+  for (const event of [...parsed('\x1b[32;1:3u'), ...parsed('\x1b[32;1:2u'), ...parsed('\x1b[32;1u')]) dispatcher.handle(event)
+  assert.equal(presses, 2)
+  // Legacy space is always a press.
+  for (const event of parsed(' ')) dispatcher.handle(event)
+  assert.equal(presses, 3)
 })

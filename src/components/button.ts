@@ -2,8 +2,10 @@
  * `<Button>`: a focusable, pressable box.
  *
  * Invariant: activates its `onPress` callback on a left click anywhere in
- * its painted box (the click bubbles from the hit child to the box), and on
- * Enter or Space while it holds focus. Focus arrives through `tabIndex`
+ * its painted box (the click bubbles from the hit child to the box), and on a
+ * key press of Enter or Space while it holds focus. Key releases and
+ * auto-repeats (kitty event types 3 and 2) are ignored, so one press is one
+ * activation. Focus arrives through `tabIndex`
  * (default 0) and `autoFocus`; the host's `onClick`/`onKeyDown` handlers do
  * the work, so the component needs no hook and no session capability.
  *
@@ -14,6 +16,7 @@ import type {ReactElement, ReactNode} from 'react'
 import type {ClickEvent, KeyboardEvent} from '../input/index.ts'
 import type {LayoutStyle} from '../layout/index.ts'
 import {host} from './host.ts'
+import {keyIsPress} from './props.ts'
 import {
   BORDER_PROP_NAMES,
   LAYOUT_PROP_NAMES,
@@ -62,7 +65,7 @@ export function Button(props: ButtonProps): ReactElement {
       onPress()
     },
     onKeyDown: (event: KeyboardEvent): void => {
-      if (isActivationKey(event)) {
+      if (keyIsPress(event) && isActivationKey(event)) {
         event.preventDefault()
         onPress()
       }
