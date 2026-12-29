@@ -258,3 +258,23 @@ test('useSelection and useHasSelection follow selection changes', () => {
   flush(m)
   assert.equal(m.text(), 'no:')
 })
+
+test('useInput does not release raw mode when setRawMode(true) itself throws', () => {
+  const rawCalls: boolean[] = []
+  const stdin: StdinContextValue = {
+    stdin: {isTTY: true},
+    isRawModeSupported: true,
+    isRawModeEnabled: false,
+    setRawMode(enabled) {
+      rawCalls.push(enabled)
+      if (enabled) throw new Error('raw mode failed')
+    },
+    subscribe() {
+      throw new Error('must not subscribe when raw mode was not acquired')
+    },
+  }
+  const m = mountWithStdin(stdin, {silentErrors: true})
+  // Raw mode was never acquired, so the only call is the failed acquire.
+  assert.deepEqual(rawCalls, [true])
+  assert.equal((m.uncaught[0] as Error).message, 'raw mode failed')
+})

@@ -3,12 +3,15 @@
  *
  * Invariant: while `isActive` (default true) the hook is subscribed to the
  * stdin context's input subscription and, when the terminal supports it,
- * holds raw mode on. Both are released on unmount and when the hook becomes
- * inactive, on every path: if subscribing throws, raw mode is released before
- * the error propagates; if unsubscribing throws, raw mode is released in a
- * `finally` before the error propagates. The handler always sees the latest closure through a ref, so
- * changing the callback never resubscribes. Key releases are ignored; only
- * presses and repeats reach the handler.
+ * holds raw mode on. Every acquired resource is released on unmount and when
+ * the hook becomes inactive, on every path: if subscribing throws, raw mode
+ * is released before the error propagates; if unsubscribing throws, raw mode
+ * is released in a `finally` before the error propagates. A throw from
+ * `setRawMode(true)` itself means raw mode was not acquired: the error
+ * propagates and the hook makes no compensating `setRawMode(false)` call.
+ * The handler always sees the latest closure through a ref, so changing the
+ * callback never resubscribes. Key releases are ignored; only presses and
+ * repeats reach the handler.
  */
 import {useEffect, useRef} from 'react'
 import type {KeyEvent, KeyName, KeyModifiers} from '../input/index.ts'
