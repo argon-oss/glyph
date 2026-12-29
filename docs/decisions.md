@@ -4,7 +4,7 @@ Architectural decisions that were open during design and are now resolved. The r
 
 The common rationale: `glyph` is written from scratch for **independence and control**, not as an exercise. Owning the whole loop (parser, text measurement, layout, screen, input, serialization) means a terminal quirk is fixed in this repository and the package does not inherit a tree of hundreds of transitive packages. Independence is about who can change the behavior, not about refusing the React runtime itself.
 
-**Status (2026-12-28):** implemented and reviewed: `termio`, `text` (including full UAX #9 bidi, Unicode 18.0.0 conformance), `layout`, `dom`, `renderer`, `screen`, `frame` (model, plan, serialize, diagnostics, `paint`) and `input` (parsers, dispatcher, focus, hit-test, selection). Not started: `components`, `hooks`, `session.ts`, the public `src/index.ts` surface (`export {}`). `npm test` (816), `npm run typecheck`, `npm run lint` and `npm run build` are green on `main`. Paint drops clusters removed by X9 (explicit formatting controls and standalone BN characters), so they do not reach the painted output.
+**Status (2026-12-28):** implemented and reviewed: `termio`, `text` (including full UAX #9 bidi, Unicode 18.0.0 conformance), `layout`, `dom`, `renderer`, `screen`, `frame` (model, plan, serialize, diagnostics, paint) and `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props). Not started: `components`, `hooks`, `session.ts`, the public `src/index.ts` surface (`export {}`). `npm test` (826), `npm run typecheck`, `npm run lint` and `npm run build` are green on `main`. Paint drops clusters removed by X9 (explicit formatting controls and standalone BN characters), so they do not reach the painted output.
 
 ---
 

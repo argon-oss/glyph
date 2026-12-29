@@ -4,7 +4,7 @@ A terminal UI engine for React with a single runtime: `react` and its host-confi
 
 `glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is implemented in the text layer and applied by paint, which drops removed formatting and zero-width bidi controls.
 
-> **Status:** implementation in progress. Built and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`) and the `input` parsers. Remaining: `input` dispatcher/focus/hit-test/selection, `components`, `hooks`, `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
+> **Status:** implementation in progress. Built and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`) and `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props). Remaining: `components`, `hooks`, `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
 
 ## Why
 
@@ -80,7 +80,7 @@ Options: `stdout`, `stdin`, `stderr`, `exitOnCtrlC`, `patchConsole`, `onFrame`.
 
 ### Events
 
-Normalized `KeyEvent`, `MouseEvent` (click, release, wheel, modifiers), `PasteEvent`, `ResizeEvent`, `FocusEvent`, `TerminalFocusEvent`.
+Normalized `KeyEvent`, `MouseEvent` (click, release, wheel, modifiers), `PasteEvent`, `ResizeEvent`, `FocusEvent`, `TerminalFocusEvent`. Normalized events exist today in `src/input/event-types.ts`; the handler props (`onClick`, `onKeyDown[Capture]`, `onFocus[Capture]`, `onBlur[Capture]`, `onPaste[Capture]`, `onMouseEnter`, `onMouseLeave`) are accepted on every host element and read by the dispatcher's default lookup.
 
 ## Architecture
 
@@ -103,7 +103,7 @@ src/
   renderer/   React host config on react-reconciler (the only layer that imports React)
   screen/     interned cell grid, region ops, patch diffing
   frame/      clear decisions, frame planning, ANSI serialization, diagnostics
-  input/      key/mouse/paste/response parsers (dispatcher, focus, selection not started)
+  input/      key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection, handler props
   components/ React components (not started)
   hooks/      React hooks (not started)
   session.ts  the single stateful boundary (not started)

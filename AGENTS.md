@@ -2,7 +2,7 @@
 
 A terminal UI engine for React, built from first principles. Runtime dependencies are the React runtime: `react` and its host-config reconciler `react-reconciler` (which pulls `scheduler`).
 
-> Status: implementation in progress. The engine layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`) and the `input` parsers are built and reviewed; the input dispatcher/focus/hit-test/selection, `components`, `hooks` and `session.ts` are next. The architecture sections below are the binding target; where they say "exported from `src/<layer>/index.ts`" the shipped surface is the actual `index.ts` of that layer.
+> Status: implementation in progress. The engine layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`) and `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props) are built and reviewed; `components`, `hooks` and `session.ts` are next. The architecture sections below are the binding target; where they say "exported from `src/<layer>/index.ts`" the shipped surface is the actual `index.ts` of that layer.
 
 ## Principles
 
@@ -214,7 +214,7 @@ We have deliberately removed Yoga. The `LayoutNode` interface stays as the seam 
 
 - Key parser: legacy sequences and kitty keyboard protocol; modifiers, releases, repeats; terminal responses (DECRPM, DA, OSC 10/11) are routed to the querier, not to the app. Implemented in `parser.ts`/`scanner.ts`/`keys.ts`/`responses.ts`: streaming across chunk boundaries, bracketed paste, UTF-8, astral characters, SGR 1006 mouse, cursor-position reports, kitty text-as-codepoints and F1–F24, xterm modifyOtherKeys, legacy modified F1–F4 and shift-tab.
 - Mouse: SGR 1006 (press, drag, release, wheel, modifiers).
-- `dispatcher`: routes normalized events to handlers; owns focus order, hit testing, selection state machine, and the text-selection model. **Not implemented yet** (next slice; consumes `Painted.rects` from `frame/`).
+- `dispatcher`: routes normalized events to handlers; owns focus order, hit testing, selection state machine, and the text-selection model. Implemented in `dispatcher.ts`/`focus.ts`/`hit-test.ts`/`selection.ts`, with `Painted.rects` from `frame/` for hit testing. Handlers come from the DOM element's `handlers` attribute (opaque `DOMHandlers`, `HANDLER_NAMES` shared vocabulary in `src/dom/types.ts`; the DOM does not import `input`) through `defaultHandlerLookup` in `src/input/handlers.ts`. The renderer accepts `onClick`, `onKeyDown`, `onKeyDownCapture`, `onFocus`, `onFocusCapture`, `onBlur`, `onBlurCapture`, `onPaste`, `onPasteCapture`, `onMouseEnter`, `onMouseLeave` on every host element and validates each value is a function before any write. `createDispatcher` uses `defaultHandlerLookup` unless an explicit `handlers` lookup replaces it.
 
 #### 7. `components/` and `hooks/`
 
@@ -303,7 +303,7 @@ Rewrite bottom-up in vertical slices, each with tests before the next begins:
 3. `layout/` — flex engine. **Done.**
 4. `dom/` + `renderer/` — tree and reconciler host config. **Done.**
 5. `screen/` + `frame/` — grid, diff, serializer, DOM → screen paint. **Done.**
-6. `input/` — keys, mouse, dispatcher, focus, selection. **Parsers done; dispatcher/focus/hit-test/selection remain.**
+6. `input/` — keys, mouse, dispatcher, focus, selection, hit-test, event-handler props. **Done.**
 7. `components/` + `hooks/`. **Not started.**
 8. `session.ts` + `index.ts`. **Not started (`src/index.ts` is still `export {}`).**
 9. Port golden expectations from `ink-proprietarnii` (`render-node-to-output`, `log-update`, `screen`) and compare frame-for-frame where behavior is intentionally identical. **Two frame fixtures done (`test/golden/`); the rest follows `session`.**
