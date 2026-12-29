@@ -116,6 +116,73 @@ test('the class-level core resolves explicit embeddings', () => {
   )
 })
 
+test('sos and eos span the whole isolating run sequence across removed embeddings (X10)', () => {
+  // The RLE raises the embedding level to 1 but is removed by X9; the
+  // sequence [ES, L] at level 1 has sos = max(1, level of preceding L = 0) = R.
+  for (const neutral of ['ES', 'ET', 'CS', 'WS', 'ON'] as const) {
+    const result = resolveBidiClasses(['L', 'RLE', neutral, 'L'], 0)
+    assert.deepEqual(result, {levels: [0, null, 1, 2], visual: [0, 3, 2]}, neutral)
+  }
+  // The same paragraph through code points: ( at level 1 with sos R stays
+  // inside the RTL run instead of following the preceding L.
+  assert.deepEqual([...reorderBidi(['a', '\u202B', '\u05D0', '\u202C']).visual], [0, 2])
+})
+
+test('a sequence ending in a bare paragraph separator compares eos with the paragraph level (X10)', () => {
+  const result = resolveBidiClasses(['R', 'ES', 'RLE', 'B'], 0)
+  assert.deepEqual(result, {levels: [1, 0, null, 0], visual: [0, 1, 3]})
+})
+
+test('a sequence ending in an unmatched isolate initiator takes the paragraph level for eos (X10)', () => {
+  const result = resolveBidiClasses(['R', 'RLI', 'R'], 0)
+  assert.deepEqual(result, {levels: [1, 0, 1], visual: [0, 1, 2]})
+})
+
+test('a paragraph separator resets open embeddings and isolates (X8)', () => {
+  const result = resolveBidiClasses(['R', 'RLE', 'L', 'B', 'L'], 0)
+  assert.deepEqual(result, {levels: [1, null, 2, 0, 0], visual: [2, 0, 3, 4]})
+})
+
+test('N0 resolves bracket pairs by embedding direction, then context, then embedding (BD16)', () => {
+  // RTL paragraph: the pair holds only L (opposite to the paragraph), and
+  // the strong before the opener is L, so both brackets become L.
+  const result = reorderBidi(['a', ' ', '\u2329', 'b', '.', '1', '\u232A'], 'rtl')
+  assert.deepEqual([...result.levels], [2, 2, 2, 2, 2, 2, 2])
+  // Without a preceding L the pair falls back to the embedding direction R.
+  const fallback = reorderBidi(['\u05D0', ' ', '(', 'b', ')'], 'rtl')
+  assert.deepEqual([...fallback.levels], [1, 1, 1, 2, 1])
+  // Inside an LRO override the brackets are neutral and resolve to L.
+  const override = reorderBidi(['\u202D', '(', 'a', ')', '\u202C'], 'ltr')
+  assert.deepEqual([...override.levels], [null, 2, 2, 2, null])
+})
+
+test('an override also resets isolate initiators and their matching PDI (X5a/X5b/X6a)', () => {
+  const result = reorderBidi(['\u202E', 'a', '\u2067', 'b', '\u2069', 'c', '\u202C'], 'ltr')
+  assert.deepEqual([...result.levels], [null, 1, 1, 4, 1, 1, null])
+  assert.deepEqual([...result.visual], [5, 4, 3, 2, 1])
+})
+
+test('a nonspacing mark after an isolate initiator or PDI becomes neutral (W1)', () => {
+  // Neither mark inherits the isolate's direction: in an RTL paragraph
+  // both are neutral between R and R and so resolve to R (level 1).
+  const result = resolveBidiClasses(['R', 'PDI', 'NSM', 'R'], 0)
+  assert.deepEqual([...result.levels], [1, 1, 1, 1])
+})
+
+test('trailing whitespace after the last strong resets to the paragraph level (L1)', () => {
+  // In an RTL paragraph the trailing spaces of an LTR ending are raised to
+  // level 2 by N2, then reset to the paragraph level 1 by L1 so they stay
+  // at the left edge in logical order.
+  const result = reorderBidi(['a', '\u05D0', ' ', ' '], 'rtl')
+  assert.deepEqual([...result.levels], [2, 1, 1, 1])
+  assert.deepEqual([...result.visual], [3, 2, 1, 0])
+})
+
+test('whitespace before a segment separator resets to the paragraph level (L1)', () => {
+  const result = resolveBidiClasses(['R', 'WS', 'L', 'S', 'R'], 1)
+  assert.deepEqual(result, {levels: [1, 1, 2, 1, 1], visual: [4, 3, 2, 1, 0]})
+})
+
 test('empty input resolves to an empty LTR paragraph', () => {
   const result = reorderBidi([])
   assert.equal(result.paragraphLevel, 0)

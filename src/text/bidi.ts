@@ -41,6 +41,7 @@ type BidiItem = {
   readonly originalClass: BidiClass
   class: BidiClass
   level: number
+  embeddingLevel: number
   removed: boolean
   readonly codePoint: number | undefined
 }
@@ -101,8 +102,20 @@ function bidiClassOfCodePoint(codePoint: number): BidiClass {
   throw new Error(`bidi: no Bidi_Class range covers code point ${codePoint}`)
 }
 
+/**
+ * BD16 matches canonically equivalent brackets: U+2329/U+232A (the CJK
+ * angle brackets) are the deprecated canonically equivalent forms of
+ * U+3008/U+3009, so both spellings map onto the same bracket identity.
+ */
+function canonicalBracketCodePoint(codePoint: number): number {
+  if (codePoint === 0x2329) return 0x3008
+  if (codePoint === 0x232a) return 0x3009
+  return codePoint
+}
+
 /** The paired bracket of a code point, when the code point is a canonical bracket. */
-function bracketPairOf(codePoint: number): {readonly paired: number; readonly open: boolean} | undefined {
+function bracketPairOf(rawCodePoint: number): {readonly paired: number; readonly open: boolean} | undefined {
+  const codePoint = canonicalBracketCodePoint(rawCodePoint)
   for (let offset = 0; offset < BIDI_BRACKET_PAIRS.length; offset += 2) {
     const open = BIDI_BRACKET_PAIRS[offset]
     const close = BIDI_BRACKET_PAIRS[offset + 1]
@@ -155,16 +168,28 @@ function isIsolateInitiator(cls: BidiClass): boolean {
   return cls === 'LRI' || cls === 'RLI' || cls === 'FSI'
 }
 
-function isStrongForNumbers(cls: BidiClass): boolean {
-  return cls === 'L' || cls === 'R' || cls === 'AL'
+/**
+ * Narrow a lookup whose absence would violate an algorithm invariant.
+ * The indexing rules run with `noUncheckedIndexedAccess`, so every place
+ * the algorithm walks a table it constructed itself states the invariant
+ * here instead of inventing a fallback value.
+ */
+function required<T>(value: T | undefined, message: string): T {
+  if (value === undefined) throw new Error(`bidi: ${message}`)
+  return value
 }
 
 function isStrongForBrackets(cls: BidiClass): boolean {
   return cls === 'L' || cls === 'R' || cls === 'EN' || cls === 'AN'
 }
 
-function directionOf(cls: BidiClass): 'L' | 'R' {
-  return cls === 'L' || cls === 'EN' ? 'L' : 'R'
+/** N0 and N1 count L as L and R, EN and AN as R. */
+function strongDirection(cls: BidiClass): 'L' | 'R' {
+  return cls === 'L' ? 'L' : 'R'
+}
+
+function directionOfLevel(level: number): 'L' | 'R' {
+  return level % 2 === 1 ? 'R' : 'L'
 }
 
 /**
@@ -235,6 +260,7 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
       case 'RLO':
       case 'LRO': {
         item.removed = true
+        item.embeddingLevel = top().level
         const parity: 0 | 1 = cls === 'RLE' || cls === 'RLO' ? 1 : 0
         const override: EmbeddingEntry['override'] = cls === 'RLO' ? 'R' : cls === 'LRO' ? 'L' : 'neutral'
         const newLevel = leastGreaterLevel(top().level, parity)
@@ -250,6 +276,7 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
       case 'PDF': {
         item.removed = true
         item.level = top().level
+        item.embeddingLevel = top().level
         if (overflowIsolateCount > 0) {
           // An embedding terminator inside an overflowing isolate does nothing.
         } else if (overflowEmbeddingCount > 0) {
@@ -263,6 +290,12 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
       case 'LRI':
       case 'FSI': {
         item.level = top().level
+        item.embeddingLevel = item.level
+        // X5a/X5b/X5c: an override resets the initiator's type like any
+        // other character, while its isolate scope still gets a neutral
+        // override and the raised level.
+        const initiatorOverride = top().override
+        if (initiatorOverride !== 'neutral') item.class = initiatorOverride
         let rtl: boolean
         if (cls === 'RLI') {
           rtl = true
@@ -304,15 +337,32 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
             item.level = top().level
           }
         }
+        item.embeddingLevel = item.level
+        // X6a: the PDI takes the override status of the scope it returns to.
+        const pdiOverride = top().override
+        if (pdiOverride !== 'neutral') item.class = pdiOverride
+        break
+      }
+      case 'B': {
+        // X8: a paragraph separator terminates every embedding and override.
+        item.level = paragraphLevel
+        item.embeddingLevel = paragraphLevel
+        stack.length = 1
+        overflowIsolateCount = 0
+        overflowEmbeddingCount = 0
+        validIsolateCount = 0
+        frames.length = 0
         break
       }
       case 'BN': {
         item.removed = true
         item.level = top().level
+        item.embeddingLevel = item.level
         break
       }
       default: {
         item.level = top().level
+        item.embeddingLevel = item.level
         const override = top().override
         if (override !== 'neutral') item.class = override
         break
@@ -323,257 +373,265 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
 }
 
 /**
- * X10: group the kept items into isolating run sequences. An item belongs to
- * the sequence of its innermost enclosing isolate initiator (the initiator
- * and its matching PDI belong to the enclosing sequence), or to the
- * paragraph sequence when there is none.
+ * BD7: split the kept items (X9 removals already deleted) into level runs:
+ * maximal stretches of consecutive kept items at one embedding level.
  */
-function isolatingRunSequences(
-  kept: readonly BidiItem[],
-  matches: ReadonlyMap<number, number>,
-): {readonly sequence: BidiItem[]; readonly initiator: number}[] {
-  const sequences = new Map<number, BidiItem[]>()
-  const stack: {readonly initiator: number; readonly pdi: number | undefined}[] = []
-  const sequenceOf = (): number => {
-    const frame = stack[stack.length - 1]
-    return frame === undefined ? -1 : frame.initiator
-  }
-  const append = (item: BidiItem): void => {
-    const key = sequenceOf()
-    const existing = sequences.get(key)
-    if (existing !== undefined) {
-      existing.push(item)
-    } else {
-      sequences.set(key, [item])
-    }
-  }
+function levelRuns(kept: readonly BidiItem[]): BidiItem[][] {
+  const runs: BidiItem[][] = []
   for (const item of kept) {
-    if (isIsolateInitiator(item.originalClass)) {
-      append(item)
-      stack.push({initiator: item.index, pdi: matches.get(item.index)})
-    } else if (item.originalClass === 'PDI' && stack.length > 0 && stack[stack.length - 1]?.pdi === item.index) {
-      stack.pop()
-      append(item)
+    const current = runs[runs.length - 1]
+    const last = current?.[current.length - 1]
+    if (current !== undefined && last !== undefined && last.level === item.level) {
+      current.push(item)
     } else {
-      append(item)
+      runs.push([item])
     }
   }
-  return [...sequences.entries()].map(([initiator, sequence]) => ({sequence, initiator}))
+  return runs
 }
 
 /**
- * The W and N rules (except N0) run per level run: a maximal contiguous
- * stretch of one isolating run sequence at a single embedding level. A
- * run's own embedding direction is its sos fallback.
+ * BD13: chain level runs through matched isolate initiator/PDI pairs.
+ * The first run of a chain ends at an isolate initiator whose PDI starts
+ * another run, and that run continues the chain.
  */
-function runDirection(run: readonly BidiItem[]): 'L' | 'R' {
-  const first = run[0]
-  return first !== undefined && first.level % 2 === 1 ? 'R' : 'L'
+function isolatingRunSequences(
+  runs: readonly BidiItem[][],
+  matches: ReadonlyMap<number, number>,
+): BidiItem[][] {
+  const runStartingAt = new Map<number, number>()
+  for (let index = 0; index < runs.length; index++) {
+    const first = runs[index]?.[0]
+    if (first !== undefined) runStartingAt.set(first.index, index)
+  }
+  const hasPredecessor = new Set<number>()
+  const nextRun = new Map<number, number>()
+  for (let index = 0; index < runs.length; index++) {
+    const run = runs[index]
+    if (run === undefined) continue
+    const last = run[run.length - 1]
+    if (last === undefined || !isIsolateInitiator(last.originalClass)) continue
+    const pdi = matches.get(last.index)
+    if (pdi === undefined) continue
+    const successor = runStartingAt.get(pdi)
+    if (successor === undefined) continue
+    nextRun.set(index, successor)
+    hasPredecessor.add(successor)
+  }
+  const sequences: BidiItem[][] = []
+  for (let index = 0; index < runs.length; index++) {
+    if (hasPredecessor.has(index)) continue
+    const sequence: BidiItem[] = []
+    let cursor: number | undefined = index
+    while (cursor !== undefined) {
+      const run = runs[cursor]
+      if (run === undefined) break
+      for (const item of run) sequence.push(item)
+      cursor = nextRun.get(cursor)
+    }
+    if (sequence.length > 0) sequences.push(sequence)
+  }
+  return sequences
 }
 
-/** W1: a nonspacing mark takes the type of the preceding item in its level run, or sos. */
+/** W1: a nonspacing mark takes the type of the preceding item, or ON after an isolate initiator or PDI, or sos at the sequence start. */
 function applyW1(run: BidiItem[], sosType: 'L' | 'R'): void {
   for (let index = 0; index < run.length; index++) {
     const item = run[index]
-    if (item === undefined || item.class !== 'NSM') continue
     const previous = index > 0 ? run[index - 1] : undefined
-    item.class = previous === undefined ? sosType : previous.class
+    if (item === undefined || item.class !== 'NSM') continue
+    if (previous === undefined) {
+      item.class = sosType
+    } else if (isIsolateInitiator(previous.class) || previous.class === 'PDI') {
+      item.class = 'ON'
+    } else {
+      item.class = previous.class
+    }
   }
 }
 
 /**
- * The first strong type found by searching backward inside the level run,
- * or `sosType` when the run holds no such type before `before`.
+ * The nearest strong type (L, R, AL) before `before` in the sequence, or
+ * `sosType` when none precedes it. W2 and W7 both search the types as they
+ * stand at that point of the pipeline.
  */
-function precedingStrongInRun(
-  run: readonly BidiItem[],
+function precedingStrong(
+  sequence: readonly BidiItem[],
   before: number,
   sosType: 'L' | 'R',
-  accepted: (cls: BidiClass) => boolean,
-): BidiClass {
+): 'L' | 'R' | 'AL' {
   for (let index = before - 1; index >= 0; index--) {
-    const item = run[index]
-    if (item !== undefined && accepted(item.class)) return item.class
+    const item = sequence[index]
+    if (item === undefined) continue
+    if (item.class === 'L' || item.class === 'R' || item.class === 'AL') return item.class
   }
   return sosType
 }
 
-function isEmbeddingInitiator(cls: BidiClass): boolean {
-  return cls === 'RLE' || cls === 'LRE' || cls === 'RLO' || cls === 'LRO'
-}
-
-/**
- * W2, in two passes around W4/W5: European numbers preceded by AL become
- * Arabic numbers first (so W4/W5 see them as AN), and numbers preceded by
- * R become Arabic numbers after W4/W5 (so separators and terminators they
- * turned into EN convert along).
- */
-function applyW2(run: BidiItem[], sosType: 'L' | 'R', trigger: 'AL' | 'R'): void {
-  for (let index = 0; index < run.length; index++) {
-    const item = run[index]
+/** W2: a European number preceded by an Arabic letter becomes an Arabic number. */
+function applyW2(sequence: BidiItem[], sosType: 'L' | 'R'): void {
+  for (let index = 0; index < sequence.length; index++) {
+    const item = sequence[index]
     if (item === undefined || item.class !== 'EN') continue
-    const found = precedingStrongInRun(run, index, sosType, isStrongForNumbers)
-    if (found === trigger) item.class = 'AN'
+    if (precedingStrong(sequence, index, sosType) === 'AL') item.class = 'AN'
   }
 }
 
 /** W3: Arabic letters become right-to-left strong types. */
-function applyW3(sequence: BidiItem[]): void {
+function applyW3(sequence: readonly BidiItem[]): void {
   for (const item of sequence) {
     if (item.class === 'AL') item.class = 'R'
   }
 }
 
 /** W4: a single separator between two numbers of one kind takes that kind. */
-function applyW4(sequence: BidiItem[]): void {
-  const types = sequence.map((item) => item.class)
-  for (let index = 1; index + 1 < types.length; index++) {
-    const item = sequence[index]
-    const previous = types[index - 1]
-    const current = types[index]
-    const following = types[index + 1]
-    if (item === undefined || previous === undefined || current === undefined || following === undefined) continue
-    if (current === 'ES' && previous === 'EN' && following === 'EN') {
+function applyW4(sequence: readonly BidiItem[]): void {
+  for (let index = 1; index + 1 < sequence.length; index++) {
+    const item = required(sequence[index], 'W4 item')
+    const previous = required(sequence[index - 1], 'W4 preceding item').class
+    const following = required(sequence[index + 1], 'W4 following item').class
+    if (item.class === 'ES' && previous === 'EN' && following === 'EN') {
       item.class = 'EN'
-    } else if (current === 'CS' && (previous === 'EN' || previous === 'AN') && following === previous) {
+    } else if (item.class === 'CS' && (previous === 'EN' || previous === 'AN') && following === previous) {
       item.class = previous
     }
   }
 }
 
-/** W5: a run of European terminators next to a European number in its level run takes EN (W2 may yet turn it into AN). */
-function applyW5(run: BidiItem[]): void {
-  const types = run.map((item) => item.class)
+/** W5: a run of European terminators next to a European number takes EN. */
+function applyW5(sequence: readonly BidiItem[]): void {
   let index = 0
-  while (index < types.length) {
-    if (types[index] !== 'ET') {
+  while (index < sequence.length) {
+    if (required(sequence[index], 'W5 item').class !== 'ET') {
       index++
       continue
     }
     let end = index
-    while (end + 1 < types.length && types[end + 1] === 'ET') end++
-    const before = index > 0 ? types[index - 1] : undefined
-    const after = end + 1 < types.length ? types[end + 1] : undefined
+    while (end + 1 < sequence.length && required(sequence[end + 1], 'W5 item').class === 'ET') end++
+    const before = index > 0 ? required(sequence[index - 1], 'W5 preceding item').class : undefined
+    const after = end + 1 < sequence.length ? required(sequence[end + 1], 'W5 following item').class : undefined
     if (before === 'EN' || after === 'EN') {
-      for (let offset = index; offset <= end; offset++) {
-        const item = run[offset]
-        if (item !== undefined) item.class = 'EN'
-      }
+      for (let offset = index; offset <= end; offset++) required(sequence[offset], 'W5 terminator').class = 'EN'
     }
     index = end + 1
   }
 }
 
 /** W6: every remaining separator and terminator becomes a neutral. */
-function applyW6(sequence: BidiItem[]): void {
+function applyW6(sequence: readonly BidiItem[]): void {
   for (const item of sequence) {
     if (item.class === 'ES' || item.class === 'ET' || item.class === 'CS') item.class = 'ON'
   }
 }
 
 /** W7: European numbers preceded by L become L. */
-function applyW7(run: BidiItem[], sosType: 'L' | 'R'): void {
-  for (let index = 0; index < run.length; index++) {
-    const item = run[index]
+function applyW7(sequence: BidiItem[], sosType: 'L' | 'R'): void {
+  for (let index = 0; index < sequence.length; index++) {
+    const item = sequence[index]
     if (item === undefined || item.class !== 'EN') continue
-    const found = precedingStrongInRun(run, index, sosType, (cls) => cls === 'L' || cls === 'R')
-    if (found === 'L') item.class = 'L'
+    if (precedingStrong(sequence, index, sosType) === 'L') item.class = 'L'
   }
 }
 
 /**
- * The type N0 assigns to a bracket pair: the direction of the strong type
- * nearest the closing bracket when it matches the embedding direction or
- * the preceding strong type, and the embedding direction otherwise.
- * Arabic numbers count as R here (their level would overshoot the pair).
+ * The W rules W1–W7 in order. W2 runs once, before W3: only AL triggers it,
+ * and W3 turns AL into R afterwards, so a later pass would have no AL left.
  */
-function bracketAssignment(
-  strongInside: BidiClass,
-  preceding: BidiClass | undefined,
-  embeddingLevel: number,
-): BidiClass {
-  const insideDirection = directionOf(strongInside)
-  const embeddingDirection: 'L' | 'R' = embeddingLevel % 2 === 0 ? 'L' : 'R'
-  if (insideDirection !== embeddingDirection && preceding !== undefined && directionOf(preceding) === insideDirection) {
-    return strongInside === 'EN' ? 'EN' : insideDirection
-  }
-  if (insideDirection === embeddingDirection) {
-    return strongInside === 'EN' ? 'EN' : insideDirection
-  }
-  return embeddingDirection
+function applyWeakRules(sequence: BidiItem[], sosType: 'L' | 'R'): void {
+  applyW1(sequence, sosType)
+  applyW2(sequence, sosType)
+  applyW3(sequence)
+  applyW4(sequence)
+  applyW5(sequence)
+  applyW6(sequence)
+  applyW7(sequence, sosType)
 }
 
 /**
- * Assign a resolved type to a bracket and to the nonspacing marks that
- * travelled with it (the marks W1 typed from the bracket itself).
+ * BD16: match canonical bracket pairs in the sequence. A closing bracket
+ * matches the nearest unpopped opener of its pair; a stack of at most 63
+ * openers is tracked, and a 64th opener stops matching for the sequence.
  */
-function assignBracket(sequence: BidiItem[], position: number, assigned: BidiClass): void {
-  const bracket = sequence[position]
-  if (bracket === undefined || bracket.class !== 'ON') return
-  bracket.class = assigned
-  for (let next = position + 1; next < sequence.length; next++) {
-    const item = sequence[next]
-    if (item === undefined || item.originalClass !== 'NSM' || item.class !== 'ON') break
-    item.class = assigned
-  }
-}
-
-/**
- * N0: resolve canonical bracket pairs. Pairs are matched with a stack of at
- * most 63 openers (BD16); a closing bracket resolves the matching opener
- * and everything above it, based on the strong type nearest the closing
- * bracket inside the pair and the strong type preceding the opener.
- */
-function applyN0(sequence: BidiItem[]): void {
-  const stack: {readonly position: number; readonly closing: number}[] = []
-  let overflowOpeners = 0
+function matchBracketPairs(sequence: readonly BidiItem[]): {readonly opening: number; readonly closing: number}[] {
+  const stack: {readonly position: number; readonly closingCodePoint: number}[] = []
+  const pairs: {readonly opening: number; readonly closing: number}[] = []
   for (let position = 0; position < sequence.length; position++) {
-    const item = sequence[position]
-    if (item === undefined || item.codePoint === undefined) continue
+    const item = required(sequence[position], 'N0 item')
+    if (item.codePoint === undefined || item.class !== 'ON') continue
     const bracket = bracketPairOf(item.codePoint)
     if (bracket === undefined) continue
     if (bracket.open) {
-      if (item.class === 'ON' && stack.length < 63) stack.push({position, closing: bracket.paired})
-      else overflowOpeners++
-    } else if (overflowOpeners > 0) {
-      overflowOpeners--
-    } else {
-      let match = -1
-      for (let candidate = stack.length - 1; candidate >= 0; candidate--) {
-        if (stack[candidate]?.closing === item.codePoint) {
-          match = candidate
-          break
-        }
-      }
-      if (match === -1) continue
-      const opening = stack[match]
-      if (opening === undefined) continue
-      stack.length = match
-      const opener = sequence[opening.position]
-      if (opener === undefined) continue
-      let strongInside: BidiClass | undefined
-      for (let inside = position - 1; inside > opening.position; inside--) {
-        const inner = sequence[inside]
-        if (inner === undefined) continue
-        if (inner.codePoint !== undefined && bracketPairOf(inner.codePoint) !== undefined) continue
-        if (isStrongForBrackets(inner.class)) {
-          strongInside = inner.class
-          break
-        }
-      }
-      if (strongInside === undefined) continue
-      let preceding: BidiClass | undefined
-      for (let before = opening.position - 1; before >= 0; before--) {
-        const candidate = sequence[before]
-        if (candidate === undefined) break
-        if (candidate.class === 'ON') continue
-        if (isStrongForBrackets(candidate.class)) preceding = candidate.class
+      if (stack.length >= 63) break
+      stack.push({position, closingCodePoint: bracket.paired})
+      continue
+    }
+    let match = -1
+    for (let candidate = stack.length - 1; candidate >= 0; candidate--) {
+      if (required(stack[candidate], 'N0 stack entry').closingCodePoint === canonicalBracketCodePoint(item.codePoint)) {
+        match = candidate
         break
       }
-      const assigned = bracketAssignment(strongInside, preceding, opener.level)
-      assignBracket(sequence, opening.position, assigned)
-      assignBracket(sequence, position, assigned)
     }
+    if (match < 0) continue
+    const opening = required(stack[match], 'N0 matched opener')
+    stack.length = match
+    pairs.push({opening: opening.position, closing: position})
+  }
+  return pairs
+}
+
+/**
+ * N0: resolve the matched bracket pairs in the order of their opening
+ * brackets. EN and AN count as R when reading strong types here. A pair
+ * whose enclosed text holds a strong type matching the embedding
+ * direction takes that direction; a pair whose enclosed text holds only
+ * the opposite direction takes it when the strong type before the opener
+ * also has it, and the embedding direction otherwise; a pair with no
+ * strong type inside is left to N1/N2. The brackets that take a direction
+ * pass it on to the nonspacing marks that took their type in W1.
+ */
+function applyN0(sequence: BidiItem[], sosType: 'L' | 'R'): void {
+  const pairs = matchBracketPairs(sequence)
+  pairs.sort((left, right) => left.opening - right.opening)
+  const setBracket = (position: number, direction: 'L' | 'R'): void => {
+    const bracket = sequence[position]
+    if (bracket === undefined || bracket.class !== 'ON') return
+    bracket.class = direction
+    for (let next = position + 1; next < sequence.length; next++) {
+      const mark = sequence[next]
+      if (mark === undefined || mark.originalClass !== 'NSM' || mark.class !== 'ON') break
+      mark.class = direction
+    }
+  }
+  for (const pair of pairs) {
+    const embeddingLevel = required(sequence[pair.opening], 'N0 opener').embeddingLevel
+    const embeddingDirection = directionOfLevel(embeddingLevel)
+    const oppositeDirection: 'L' | 'R' = embeddingDirection === 'L' ? 'R' : 'L'
+    let hasEmbedding = false
+    let hasOpposite = false
+    for (let position = pair.opening + 1; position < pair.closing; position++) {
+      const item = required(sequence[position], 'N0 inside item')
+      if (!isStrongForBrackets(item.class)) continue
+      if (strongDirection(item.class) === embeddingDirection) hasEmbedding = true
+      else hasOpposite = true
+    }
+    if (!hasEmbedding && !hasOpposite) continue
+    let direction: 'L' | 'R'
+    if (hasEmbedding) {
+      direction = embeddingDirection
+    } else {
+      let preceding: 'L' | 'R' = sosType
+      for (let position = pair.opening - 1; position >= 0; position--) {
+        const item = required(sequence[position], 'N0 preceding item')
+        if (isStrongForBrackets(item.class)) {
+          preceding = strongDirection(item.class)
+          break
+        }
+      }
+      direction = preceding === oppositeDirection ? oppositeDirection : embeddingDirection
+    }
+    setBracket(pair.opening, direction)
+    setBracket(pair.closing, direction)
   }
 }
 
@@ -584,56 +642,47 @@ function isNeutralForN(cls: BidiClass): boolean {
   )
 }
 
-/**
- * N1–N2, per level run: a neutral run between strongs of one direction
- * takes that direction; any other neutral takes the run direction. At a
- * run edge, the missing side takes the neighbouring run's direction;
- * isolate formatting characters resolve only within their run.
- */
-function applyN1N2(run: BidiItem[], previousLevel: number | undefined, nextLevel: number | undefined): void {
-  const embeddingDirection = runDirection(run)
-  const isStrong = (cls: BidiClass): boolean => cls === 'L' || cls === 'R' || cls === 'EN' || cls === 'AN'
-  const byLevel = (level: number | undefined): 'L' | 'R' =>
-    level !== undefined ? (level % 2 === 1 ? 'R' : 'L') : embeddingDirection
+/** N1: a neutral run takes the direction of the surrounding strong types when they agree. */
+function applyN1(sequence: BidiItem[], sosType: 'L' | 'R', eosType: 'L' | 'R'): void {
   let index = 0
-  while (index < run.length) {
-    const first = run[index]
-    if (first === undefined || !isNeutralForN(first.class)) {
+  while (index < sequence.length) {
+    const item = required(sequence[index], 'N1 item')
+    if (!isNeutralForN(item.class)) {
       index++
       continue
     }
     let end = index
-    while (end + 1 < run.length) {
-      const following = run[end + 1]
-      if (following === undefined || !isNeutralForN(following.class)) break
-      end++
-    }
-    const previousItem = index > 0 ? run[index - 1] : undefined
-    const followingItem = end + 1 < run.length ? run[end + 1] : undefined
-    const withinPrevious: 'L' | 'R' =
-      previousItem !== undefined && isStrong(previousItem.class) ? directionOf(previousItem.class) : embeddingDirection
-    const withinFollowing: 'L' | 'R' =
-      followingItem !== undefined && isStrong(followingItem.class) ? directionOf(followingItem.class) : embeddingDirection
-    const isolateAssigned: 'L' | 'R' = withinPrevious === withinFollowing ? withinPrevious : embeddingDirection
-    const boundaryPrevious: 'L' | 'R' = index > 0 ? withinPrevious : byLevel(previousLevel)
-    const boundaryFollowing: 'L' | 'R' = end + 1 < run.length ? withinFollowing : byLevel(nextLevel)
-    const boundaryAssigned: 'L' | 'R' = boundaryPrevious === boundaryFollowing ? boundaryPrevious : embeddingDirection
-    for (let offset = index; offset <= end; offset++) {
-      const item = run[offset]
-      if (item === undefined) continue
-      const isolate = isIsolateInitiator(item.originalClass) || item.originalClass === 'PDI'
-      item.class = isolate ? isolateAssigned : boundaryAssigned
+    while (end + 1 < sequence.length && isNeutralForN(required(sequence[end + 1], 'N1 following item').class)) end++
+    const previousItem = index > 0 ? sequence[index - 1] : undefined
+    const followingItem = end + 1 < sequence.length ? sequence[end + 1] : undefined
+    const previous: 'L' | 'R' =
+      previousItem !== undefined && isStrongForBrackets(previousItem.class)
+        ? strongDirection(previousItem.class)
+        : sosType
+    const following: 'L' | 'R' =
+      followingItem !== undefined && isStrongForBrackets(followingItem.class)
+        ? strongDirection(followingItem.class)
+        : eosType
+    if (previous === following) {
+      for (let offset = index; offset <= end; offset++) required(sequence[offset], 'N1 neutral').class = previous
     }
     index = end + 1
   }
 }
 
-/** I1–I2: raise strong and number types one step toward their direction. */
-function applyImplicitLevels(run: BidiItem[]): void {
-  for (const item of run) {
+/** N2: every remaining neutral takes the embedding direction of its sequence. */
+function applyN2(sequence: BidiItem[], embeddingDirection: 'L' | 'R'): void {
+  for (const item of sequence) {
+    if (isNeutralForN(item.class)) item.class = embeddingDirection
+  }
+}
+
+/** I1–I2: raise strong and number types one step toward their direction (I1 for even levels, I2 for odd). */
+function applyImplicitLevels(sequence: readonly BidiItem[]): void {
+  for (const item of sequence) {
     if (item.level % 2 === 0) {
       if (item.class === 'R') item.level += 1
-      else if (item.class === 'AN') item.level += 2
+      else if (item.class === 'AN' || item.class === 'EN') item.level += 2
     } else {
       if (item.class === 'L' || item.class === 'EN') item.level += 1
       else if (item.class === 'AN') item.level += 1
@@ -642,63 +691,40 @@ function applyImplicitLevels(run: BidiItem[]): void {
 }
 
 /**
- * Apply the W, N and I rules to one isolating run sequence: the W rules
- * per level run (W2 runs in two passes around W4/W5, for AL before them
- * and for R after them, converted separators included), then N0 over the
- * whole sequence, then N1/N2 and I per level run.
+ * X10: apply the W, N and I rules to one isolating run sequence. sos/eos
+ * are fixed for the whole sequence from its first and last character: the
+ * max of the sequence's embedding level and the level of the nearest kept
+ * character before/after the sequence in the paragraph, or the paragraph
+ * level when there is none. A character at a level run boundary inside
+ * the sequence does not reset sos/eos; the sequence is processed as one
+ * string in logical order.
  */
 function processSequence(
   sequence: BidiItem[],
-  allItems: readonly BidiItem[],
-  embeddingLevels: readonly number[],
+  kept: readonly BidiItem[],
+  keptPositions: ReadonlyMap<number, number>,
+  paragraphLevel: 0 | 1,
 ): void {
-  if (sequence.length === 0) return
-  const runs: BidiItem[][] = []
-  for (const item of sequence) {
-    const last = runs[runs.length - 1]
-    if (last !== undefined && last.length > 0 && last[last.length - 1]?.level === item.level) {
-      last.push(item)
-    } else {
-      runs.push([item])
-    }
-  }
-  const runSosType = (runIndex: number): 'L' | 'R' => {
-    const run = runs[runIndex]
-    const first = run?.[0]
-    if (run === undefined || first === undefined) return 'L'
-    const ownLevel = first.level
-    const previous = first.index > 0 ? allItems[first.index - 1] : undefined
-    let sosLevel = ownLevel
-    if (previous !== undefined && previous.removed) {
-      if (isEmbeddingInitiator(previous.originalClass) || previous.originalClass === 'BN') {
-        sosLevel = embeddingLevels[first.index - 1] ?? ownLevel
-      } else if (runIndex > 0) {
-        sosLevel = runs[runIndex - 1]?.[0]?.level ?? ownLevel
-      }
-    }
-    return sosLevel % 2 === 1 ? 'R' : 'L'
-  }
-  for (let runIndex = 0; runIndex < runs.length; runIndex++) {
-    const run = runs[runIndex]
-    if (run === undefined) continue
-    const sosType = runSosType(runIndex)
-    applyW1(run, sosType)
-    applyW2(run, sosType, 'AL')
-    applyW4(run)
-    applyW5(run)
-    applyW2(run, sosType, 'R')
-    applyW3(run)
-    applyW6(run)
-    applyW7(run, sosType)
-  }
-  applyN0(sequence)
-  const runEmbeddingLevels = runs.map((run) => run[0]?.level)
-  for (let runIndex = 0; runIndex < runs.length; runIndex++) {
-    const run = runs[runIndex]
-    if (run === undefined) continue
-    applyN1N2(run, runEmbeddingLevels[runIndex - 1], runEmbeddingLevels[runIndex + 1])
-    applyImplicitLevels(run)
-  }
+  const first = sequence[0]
+  const last = sequence[sequence.length - 1]
+  if (first === undefined || last === undefined) return
+  const firstPosition = required(keptPositions.get(first.index), 'first kept position')
+  const lastPosition = required(keptPositions.get(last.index), 'last kept position')
+  const preceding = firstPosition > 0 ? kept[firstPosition - 1] : undefined
+  // X10: an unmatched isolate initiator at the end of the sequence has no
+  // following character; the paragraph level stands in for it.
+  const following =
+    !isIsolateInitiator(last.originalClass) && lastPosition + 1 < kept.length ? kept[lastPosition + 1] : undefined
+  const sosLevel = Math.max(first.embeddingLevel, preceding?.embeddingLevel ?? paragraphLevel)
+  const eosLevel = Math.max(last.embeddingLevel, following?.embeddingLevel ?? paragraphLevel)
+  const sosType = directionOfLevel(sosLevel)
+  const eosType = directionOfLevel(eosLevel)
+  applyWeakRules(sequence, sosType)
+  applyN0(sequence, sosType)
+  const embeddingDirection = directionOfLevel(first.embeddingLevel)
+  applyN1(sequence, sosType, eosType)
+  applyN2(sequence, embeddingDirection)
+  applyImplicitLevels(sequence)
 }
 
 /** L1, for a single line: separators, preceding whitespace and the trailing run reset to the paragraph level. */
@@ -768,10 +794,11 @@ function resolveItems(
   paragraphLevel: 0 | 1,
 ): {readonly levels: readonly (number | null)[]; readonly visual: readonly number[]} {
   const matches = runExplicitPhase(items, paragraphLevel)
-  const embeddingLevels = items.map((item) => item.level)
   const kept = items.filter((item) => !item.removed)
-  for (const {sequence} of isolatingRunSequences(kept, matches)) {
-    processSequence(sequence, items, embeddingLevels)
+  const keptPositions = new Map<number, number>(kept.map((item, position) => [item.index, position]))
+  const runs = levelRuns(kept)
+  for (const sequence of isolatingRunSequences(runs, matches)) {
+    processSequence(sequence, kept, keptPositions, paragraphLevel)
   }
   applyLineReset(kept, paragraphLevel)
   const levels: (number | null)[] = items.map((item) => (item.removed ? null : item.level))
@@ -793,6 +820,7 @@ export function resolveBidiClasses(
     originalClass: cls,
     class: cls,
     level: 0,
+    embeddingLevel: 0,
     removed: false,
     codePoint: undefined,
   }))
@@ -816,6 +844,7 @@ export function reorderBidi(
       originalClass: cls,
       class: cls,
       level: 0,
+      embeddingLevel: 0,
       removed: false,
       codePoint,
     }
