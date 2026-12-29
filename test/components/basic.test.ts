@@ -84,9 +84,12 @@ test('Box forwards tabIndex, autoFocus and handlers', () => {
   assert.deepEqual(box.style, {})
 })
 
-test('Box rejects unknown props and unknown color names', () => {
+test('Box rejects unknown props, unknown color names and unknown border sides', () => {
   assert.throws(() => mount(invalid(Box, {bogus: 1})), /unknown prop "bogus" on <Box>/)
   assert.throws(() => mount(invalid(Box, {borderColor: 'notacolor'})), /named ANSI color/)
+  assert.throws(() => mount(invalid(Box, {borderColors: {bogus: 'red'}})), /unknown border side "bogus" in borderColors/)
+  assert.throws(() => mount(invalid(Box, {borderSides: {bogus: true}})), /unknown border side "bogus"/)
+  assert.throws(() => mount(invalid(Box, {borderColors: {top: 'notacolor'}})), /named ANSI color/)
 })
 
 test('Text maps style props to textStyles and wrap to style.textWrap', () => {
@@ -154,6 +157,7 @@ test('Newline is a virtual text carrier with a newline run inside Text', () => {
   const outside = mount(createElement(Newline))
   assert.equal(outside.shape(), 'text("\\n")')
   assert.equal(outside.paint({width: 4, height: 3}).screen.height, 3)
+  assert.throws(() => mount(invalid(Newline, {bogus: 1})), /unknown prop "bogus" on <Newline>/)
 })
 
 test('Link renders a glyph-link with href, text styles and handlers', () => {

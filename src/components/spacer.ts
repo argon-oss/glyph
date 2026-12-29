@@ -8,6 +8,7 @@
  */
 import type {ReactElement} from 'react'
 import {host} from './host.ts'
+import {assertKnownProps} from './props.ts'
 
 export type SpacerProps = {
   /** How much of the free space this spacer takes relative to siblings; defaults to 1. */
@@ -17,9 +18,7 @@ export type SpacerProps = {
 const SPACER_PROP_NAMES: ReadonlySet<string> = new Set(['flexGrow'])
 
 export function Spacer(props: SpacerProps = {}): ReactElement {
-  for (const key of Object.keys(props)) {
-    if (!SPACER_PROP_NAMES.has(key)) throw new TypeError(`glyph: unknown prop "${key}" on <Spacer>`)
-  }
+  assertKnownProps('Spacer', SPACER_PROP_NAMES, props)
   const flexGrow = props.flexGrow ?? 1
   return host('glyph-box', {style: {layout: {flexGrow}}})
 }
