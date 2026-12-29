@@ -149,9 +149,67 @@ test('an unknown prop throws with the prop name and the element type', () => {
   assert.equal(m.text(), '')
 })
 
-test('an event-like unknown prop is rejected too: there is no event system', () => {
-  const m = mount(h('glyph-box', {onClick: () => undefined}), {silentErrors: true})
-  assert.equal((m.uncaught[0]?.error as Error).message, 'glyph: unknown prop "onClick" on <glyph-box>')
+test('handler-like props outside the accepted handler set remain unknown props', () => {
+  const m = mount(h('glyph-box', {onKeyUp: () => undefined}), {silentErrors: true})
+  assert.equal((m.uncaught[0]?.error as Error).message, 'glyph: unknown prop "onKeyUp" on <glyph-box>')
+  const hover = mount(h('glyph-box', {onHover: () => undefined}), {silentErrors: true})
+  assert.equal((hover.uncaught[0]?.error as Error).message, 'glyph: unknown prop "onHover" on <glyph-box>')
+})
+
+test('every accepted handler prop is stored on the element handlers attribute', () => {
+  const names = [
+    'onClick',
+    'onKeyDown',
+    'onKeyDownCapture',
+    'onFocus',
+    'onFocusCapture',
+    'onBlur',
+    'onBlurCapture',
+    'onPaste',
+    'onPasteCapture',
+    'onMouseEnter',
+    'onMouseLeave',
+  ] as const
+  const fns = Object.fromEntries(names.map((name) => [name, () => undefined])) as Record<string, () => void>
+  const box = mount(h('glyph-box', fns))
+  assert.equal(find(box.root.element, 'glyph-box').attributes.handlers?.['onClick'], fns['onClick'])
+  const text = mount(h('glyph-text', fns, 'x'))
+  assert.deepEqual(find(text.root.element, 'glyph-text').attributes.handlers, fns)
+  const nested = mount(h('glyph-text', null, h('glyph-text', fns, 'x'), h('glyph-link', {...fns, href: 'https://example.test'}, 'y')))
+  assert.deepEqual(find(nested.root.element, 'glyph-virtual-text').attributes.handlers, fns)
+  assert.deepEqual(find(nested.root.element, 'glyph-link').attributes.handlers, fns)
+})
+
+test('handler props are updated and removed on rerender', () => {
+  const first = (): void => undefined
+  const second = (): void => undefined
+  const m = mount(h('glyph-box', {onClick: first, onKeyDown: () => undefined}))
+  const box = find(m.root.element, 'glyph-box')
+  m.rerender(h('glyph-box', {onClick: second, onKeyDown: undefined}))
+  assert.deepEqual(box.attributes.handlers, {onClick: second})
+  m.rerender(h('glyph-box', null))
+  assert.equal(box.attributes.handlers, undefined)
+  assert.deepEqual(box.attributes, {})
+})
+
+test('a non-function handler prop is rejected with the path-named error and leaves the element unchanged', () => {
+  const m = mount(h('glyph-box', {onClick: 'click', tabIndex: 1}), {silentErrors: true})
+  assert.equal(m.uncaught.length, 1)
+  const error = m.uncaught[0]?.error
+  assert.ok(error instanceof TypeError)
+  assert.equal(error.message, 'glyph: the "onClick" prop on <glyph-box> must be a function, got "click"')
+  assert.equal(m.root.element.children.length, 0)
+
+  const ok = mount(h('glyph-box', {onClick: () => undefined, tabIndex: 1}), {silentErrors: true})
+  const okBox = find(ok.root.element, 'glyph-box')
+  const previous = okBox.attributes
+  ok.rerender(h('glyph-box', {onClick: () => undefined, onKeyDown: 42, tabIndex: 2}))
+  assert.equal(ok.uncaught.length, 1)
+  assert.ok(ok.uncaught[0]?.error instanceof TypeError)
+  assert.equal(ok.uncaught[0]?.error.message, 'glyph: the "onKeyDown" prop on <glyph-box> must be a function, got 42')
+  assert.equal(okBox.attributes, previous)
+  assert.equal(okBox.attributes.tabIndex, 1)
+  assert.deepEqual(Object.keys(okBox.attributes.handlers ?? {}), ['onClick'])
 })
 
 test('href is only valid on a link and must be a string', () => {

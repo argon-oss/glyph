@@ -14,11 +14,19 @@
  * `termio` defines indexed/rgb channels as integers in 0..255 and rejects
  * outliers with `RangeError` — the same error kind used here.
  */
-import {setAttribute, setStyle} from '../dom/index.ts'
-import type {DOMElement, ElementName, ElementStyle, TextStyles} from '../dom/index.ts'
+import {HANDLER_NAMES, setAttribute, setStyle} from '../dom/index.ts'
+import type {DOMElement, DOMHandler, DOMHandlers, ElementName, ElementStyle, TextStyles} from '../dom/index.ts'
 import type {HostProps} from './types.ts'
 
-const COMMON_PROPS: ReadonlySet<string> = new Set(['style', 'textStyles', 'tabIndex', 'autoFocus', 'children', 'ref'])
+const COMMON_PROPS: ReadonlySet<string> = new Set([
+  'style',
+  'textStyles',
+  'tabIndex',
+  'autoFocus',
+  'children',
+  'ref',
+  ...HANDLER_NAMES,
+])
 const LINK_PROPS: ReadonlySet<string> = new Set([...COMMON_PROPS, 'href'])
 
 const BORDER_SIDES: readonly string[] = ['top', 'right', 'bottom', 'left']
@@ -159,6 +167,10 @@ const PERCENT_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isHandler(value: unknown): value is DOMHandler {
+  return typeof value === 'function'
 }
 
 function describe(value: unknown): string {
@@ -416,6 +428,21 @@ function validateProps(type: ElementName, props: HostProps): void {
   if (autoFocus !== undefined && typeof autoFocus !== 'boolean') {
     throw new TypeError(`glyph: the "autoFocus" prop on <${type}> must be a boolean, got ${typeof autoFocus}`)
   }
+  for (const name of HANDLER_NAMES) {
+    const value = props[name]
+    if (value !== undefined && !isHandler(value)) {
+      throw new TypeError(`glyph: the "${name}" prop on <${type}> must be a function, got ${describe(value)}`)
+    }
+  }
+}
+
+function handlerMap(props: HostProps): DOMHandlers | undefined {
+  let handlers: DOMHandlers | undefined
+  for (const name of HANDLER_NAMES) {
+    const value = props[name]
+    if (isHandler(value)) handlers = {...handlers, [name]: value}
+  }
+  return handlers
 }
 
 /** The DOM style resulting from `style` with `textStyles` merged over `style.text`. */
@@ -465,6 +492,7 @@ type AttributeValues = {
   readonly tabIndex: number | undefined
   /** `false` and absence mean the same thing: focus is consumed from the attribute by the input layer. */
   readonly autoFocus: true | undefined
+  readonly handlers: DOMHandlers | undefined
 }
 
 function writeAttributes(element: DOMElement, props: HostProps): void {
@@ -472,8 +500,10 @@ function writeAttributes(element: DOMElement, props: HostProps): void {
     href: props['href'] as string | undefined,
     tabIndex: props['tabIndex'] as number | undefined,
     autoFocus: props['autoFocus'] === true ? true : undefined,
+    handlers: handlerMap(props),
   }
   setAttribute(element, 'href', values.href)
   setAttribute(element, 'tabIndex', values.tabIndex)
   setAttribute(element, 'autoFocus', values.autoFocus)
+  setAttribute(element, 'handlers', values.handlers)
 }

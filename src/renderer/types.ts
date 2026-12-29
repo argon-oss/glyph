@@ -22,8 +22,14 @@ export type HostElementType = 'glyph-root' | 'glyph-box' | 'glyph-text' | 'glyph
  *   on removal or unmount) or an object ref (`{current}` set the same way).
  *   React attaches it to the DOM element returned by `getPublicInstance`;
  *   it is never written as an attribute.
+ * - `onClick`, `onKeyDown[Capture]`, `onFocus[Capture]`, `onBlur[Capture]`,
+ *   `onPaste[Capture]`, `onMouseEnter`, `onMouseLeave`: input handlers; each
+ *   must be a function and is stored in the DOM element's `handlers`
+ *   attribute, read by the input dispatcher's default lookup. The handler
+ *   parameter is the matching event type from `input/event-types.ts`.
  * - `children`: managed by React, ignored here.
- * Any other prop is a caller error and throws.
+ * Any other prop is a caller error and throws; in particular `on*` names
+ * outside the handler list above are unknown props.
  */
 export type HostProps = Record<string, unknown>
 
