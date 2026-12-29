@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Component, createElement, useEffect, useState} from 'react'
+import {Component, createElement, useContext, useEffect, useState} from 'react'
 import type {ReactElement, ReactNode} from 'react'
 import {
   AlternateScreen,
   Box,
   Button,
   GlyphError,
+  StdoutContext,
   Text,
+  TimingContext,
   createRoot,
   render,
   useAnimationFrame,
@@ -24,6 +26,7 @@ import {
   useTerminalTitle,
   useTerminalViewport,
   type FrameDiagnostics,
+  type TimingContextValue,
 } from '../../src/index.ts'
 import {createFakeStderr, createFakeStdin, createFakeStdout} from '../helpers/fake-tty.ts'
 import {Boom} from '../fixtures/boom.ts'
@@ -284,6 +287,7 @@ test('a non-TTY stdin does not support raw mode and useInput reports it', () => 
   function App(): ReactElement {
     function Probe(): ReactElement {
       const stdin = useStdin()
+      useInput(() => undefined)
       supported = stdin.isRawModeSupported
       isTty = stdin.stdin.isTTY
       return createElement(Text, null, 'p')
@@ -709,4 +713,292 @@ test('GlyphError is part of the public surface', () => {
   assert.equal(error.code, 'X')
   assert.equal(error.componentStack, ' at App')
   assert.ok(error.cause instanceof Error)
+})
+
+/** A stdout wrapper that throws once when a write starts with `prefix`, then delegates. */
+function throwingOn(prefix: string, message: string, stdout: {write(data: string): boolean}) {
+  const calls: string[] = []
+  let failed = false
+  return {
+    calls,
+    write(data: string): boolean {
+      calls.push(data)
+      if (!failed && data.startsWith(prefix)) {
+        failed = true
+        throw new Error(message)
+      }
+      return stdout.write(data)
+    },
+  }
+}
+
+test('dispose isolates a throwing write: exit still resolves, listeners are removed and the cursor is restored', async () => {
+  const base = setup()
+  const flaky = throwingOn('\u001b]2;\u001b\\', 'EPIPE reset', base.stdout)
+  let exit: (error?: Error) => void = () => undefined
+  function Titled(): ReactElement {
+    exit = useApp().exit
+    useTerminalTitle('T')
+    return createElement(Text, null, 't')
+  }
+  const instance = render(createElement(Titled), {...base, stdout: {...base.stdout, write: flaky.write}})
+  base.stdout.take()
+  const wait = instance.waitUntilExit()
+  // Unmount through exit, not a direct unmount: the reset write fails once.
+  exit()
+  await wait
+  assert.equal(base.stdin.dataListeners(), 0)
+  assert.equal(base.stdout.resizeListeners(), 0)
+  assert.match(base.stderr.bytes(), /EPIPE reset/)
+  assert.equal(flaky.calls.filter((call) => call === '\u001b]2;\u001b\\').length, 1)
+  assert.equal(flaky.calls[flaky.calls.length - 1], SHOW)
+})
+
+test('dispose still resolves waitUntilExit and removes listeners when the first reset write throws on direct unmount', async () => {
+  const base = setup()
+  const flaky = throwingOn('\u001b]2;\u001b\\', 'EPIPE title', base.stdout)
+  function Titled(): ReactElement {
+    useTerminalTitle('T')
+    return createElement(Text, null, 't')
+  }
+  const instance = render(createElement(Titled), {...base, stdout: {...base.stdout, write: flaky.write}})
+  base.stdout.take()
+  instance.unmount()
+  await instance.waitUntilExit()
+  assert.equal(base.stdin.dataListeners(), 0)
+  assert.equal(base.stdout.resizeListeners(), 0)
+  assert.equal(flaky.calls[flaky.calls.length - 1], SHOW)
+})
+
+test('exit(error) disposes and resolves even when stderr throws while writing the error', async () => {
+  const base = setup()
+  const failingStderr = {
+    write(_data: string): boolean {
+      throw new Error('stderr EPIPE')
+    },
+  }
+  let exit: (error?: Error) => void = () => undefined
+  function Failing(): ReactElement {
+    exit = useApp().exit
+    return createElement(Text, null, 'x')
+  }
+  const instance = render(createElement(Failing), {...base, stderr: failingStderr})
+  const wait = instance.waitUntilExit()
+  exit(new Error('boom'))
+  await wait
+  assert.equal(base.stdin.dataListeners(), 0)
+  assert.equal(base.stdout.resizeListeners(), 0)
+  assert.ok(base.stdout.bytes().endsWith(SHOW))
+})
+
+test('an AlternateScreen mounted asynchronously enters the alternate screen before any frame is painted', async () => {
+  const tty = setup()
+  function App(): ReactElement {
+    const [show, setShow] = useState(false)
+    useEffect(() => {
+      void Promise.resolve().then(() => setShow(true))
+    }, [])
+    return show
+      ? createElement(AlternateScreen, null, createElement(Text, null, 'alt'))
+      : createElement(Text, null, 'main')
+  }
+  const frames: FrameDiagnostics[] = []
+  const instance = render(createElement(App), {...tty, onFrame: (diagnostics) => frames.push(diagnostics)})
+  tty.stdout.take()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(tty.stdout.take(), `\u001b[?1049h${CLEAR_HOME}\u001b[1;1Halt${HIDE}`)
+  // Only the first frame and the post-enter full repaint; nothing between.
+  assert.equal(frames.length, 2)
+  assert.equal(frames[1]?.clearReason, 'first-frame')
+  instance.unmount()
+})
+
+test('an onFrame throw on the first frame still returns a usable Instance and reports to stderr', () => {
+  const tty = setup()
+  let throwOnce = true
+  const instance = render(createElement(Text, null, 'x'), {
+    ...tty,
+    onFrame: () => {
+      if (throwOnce) {
+        throwOnce = false
+        throw new Error('onFrame boom')
+      }
+    },
+  })
+  assert.match(tty.stderr.bytes(), /onFrame boom/)
+  assert.match(tty.stdout.bytes(), /x/)
+  tty.stdout.take()
+  instance.rerender(createElement(Text, null, 'y'))
+  assert.equal(tty.stdout.take(), `\u001b[1;1Hy${HIDE}`)
+  instance.unmount()
+  assert.equal(tty.stdin.dataListeners(), 0)
+})
+
+test('an onFrame throw on an input-triggered frame does not escape the data handler and raw mode is released on unmount', () => {
+  const other = setup()
+  let calls = 0
+  function Ticker(): ReactElement {
+    const [count, setCount] = useState(0)
+    useInput((input) => {
+      if (input === '+') setCount((value) => value + 1)
+    })
+    return createElement(Text, null, `n=${count}`)
+  }
+  const instance = render(createElement(Ticker), {
+    ...other,
+    onFrame: () => {
+      calls += 1
+      if (calls > 1) throw new Error('frame sink failed')
+    },
+  })
+  other.stdout.take()
+  assert.doesNotThrow(() => other.stdin.emit('+'))
+  assert.equal(calls, 2)
+  assert.match(other.stderr.bytes(), /frame sink failed/)
+  assert.deepEqual(other.stdin.rawModeCalls, [true])
+  instance.unmount()
+  assert.deepEqual(other.stdin.rawModeCalls, [true, false])
+  assert.equal(other.stdin.dataListeners(), 0)
+})
+
+test('post-dispose timers from TimingContext create no real timers', async () => {
+  const tty = setup()
+  const holder: {timing: TimingContextValue | null} = {timing: null}
+  function Capture(): ReactElement {
+    holder.timing = useContext(TimingContext)
+    return createElement(Text, null, 't')
+  }
+  const instance = render(createElement(Capture), tty)
+  instance.unmount()
+  const timing = holder.timing
+  if (timing === null) throw new Error('timing context missing')
+  const countTimeouts = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length
+  const before = countTimeouts()
+  const a = timing.scheduleTimeout(() => undefined, 5000)
+  const b = timing.scheduleInterval(() => undefined, 5000)
+  const c = timing.requestAnimationFrame(() => undefined)
+  // No real timer is created, so nothing is pending and the process can exit.
+  assert.equal(countTimeouts(), before)
+  timing.cancelTimeout(a)
+  timing.cancelInterval(b)
+  timing.cancelAnimationFrame(c)
+})
+
+test('invalid delays still throw RangeError after dispose', () => {
+  const tty = setup()
+  const holder: {timing: TimingContextValue | null} = {timing: null}
+  function Capture(): ReactElement {
+    holder.timing = useContext(TimingContext)
+    return createElement(Text, null, 't')
+  }
+  const instance = render(createElement(Capture), tty)
+  instance.unmount()
+  const timing = holder.timing
+  if (timing === null) throw new Error('timing context missing')
+  assert.throws(() => timing.scheduleTimeout(() => undefined, -1), RangeError)
+  assert.throws(() => timing.scheduleInterval(() => undefined, Number.NaN), RangeError)
+})
+
+test('a startup attach failure rolls back and a retry attaches every listener and the console patch', () => {
+  const tty = setup()
+  const baseOn = tty.stdout.on.bind(tty.stdout)
+  let failOnce = true
+  const flakyStdout = {
+    ...tty.stdout,
+    on(event: 'resize', listener: () => void) {
+      if (failOnce) {
+        failOnce = false
+        throw new Error('resize attach failed')
+      }
+      return baseOn(event, listener)
+    },
+  }
+  const originalLog = console.log
+  try {
+    assert.throws(
+      () => render(createElement(Text, null, 'x'), {...tty, stdout: flakyStdout, patchConsole: true}),
+      /resize attach failed/,
+    )
+    assert.equal(tty.stdin.dataListeners(), 0)
+    assert.equal(tty.stdin.resumeCalls(), 0)
+    assert.equal(console.log, originalLog)
+    const instance = render(createElement(Text, null, 'x'), {...tty, stdout: flakyStdout, patchConsole: true})
+    assert.equal(tty.stdin.dataListeners(), 1)
+    assert.equal(tty.stdout.resizeListeners(), 1)
+    assert.equal(tty.stdin.resumeCalls(), 1)
+    assert.notEqual(console.log, originalLog)
+    assert.match(tty.stdout.bytes(), /x/)
+    instance.unmount()
+    assert.equal(console.log, originalLog)
+    assert.equal(tty.stdin.dataListeners(), 0)
+    assert.equal(tty.stdout.resizeListeners(), 0)
+  } finally {
+    console.log = originalLog
+  }
+})
+
+test('two title holders hand off at the session level and releasing the top restores the previous title', () => {
+  const tty = setup()
+  function Title(props: {readonly name: string | null}): ReactElement {
+    useTerminalTitle(props.name)
+    return createElement(Text, null, 't')
+  }
+  function App(props: {readonly top: boolean}): ReactElement {
+    return createElement(
+      Box,
+      null,
+      createElement(Title, {name: 'base'}),
+      props.top ? createElement(Title, {name: 'top'}) : null,
+    )
+  }
+  const instance = render(createElement(App, {top: true}), tty)
+  assert.ok(tty.stdout.bytes().includes('\u001b]2;top\u001b\\'))
+  tty.stdout.take()
+  instance.rerender(createElement(App, {top: false}))
+  assert.ok(tty.stdout.take().includes('\u001b]2;base\u001b\\'))
+  tty.stdout.take()
+  instance.unmount()
+  assert.ok(tty.stdout.take().startsWith('\u001b]2;\u001b\\'))
+})
+
+test('write() from the stdout context invalidates the diff base so the next frame is a full repaint', () => {
+  const tty = setup()
+  const holder: {write: ((data: string) => void) | null} = {write: null}
+  function App(props: {readonly name: string}): ReactElement {
+    holder.write = useContext(StdoutContext)?.write ?? null
+    return createElement(Text, null, props.name)
+  }
+  const frames: FrameDiagnostics[] = []
+  const instance = render(createElement(App, {name: 'a'}), {...tty, onFrame: (diagnostics) => frames.push(diagnostics)})
+  tty.stdout.take()
+  const write = holder.write
+  if (write === null) throw new Error('stdout context missing')
+  write('external\n')
+  assert.equal(tty.stdout.take(), 'external\n')
+  instance.rerender(createElement(App, {name: 'b'}))
+  assert.ok(tty.stdout.take().startsWith(CLEAR_HOME))
+  assert.equal(frames[frames.length - 1]?.clearReason, 'first-frame')
+  instance.unmount()
+})
+
+test('a failure while building the overlay is reported to stderr and render still returns an Instance', () => {
+  const tty = setup()
+  function Thrower(): never {
+    const error = new Error('outer failure')
+    Object.defineProperty(error, 'stack', {
+      get(): string {
+        throw new Error('stack getter failed')
+      },
+    })
+    throw error
+  }
+  const instance = render(createElement(Thrower), tty)
+  assert.match(tty.stderr.bytes(), /stack getter failed/)
+  assert.equal(tty.stdin.dataListeners(), 1)
+  tty.stdout.take()
+  // The session stays usable: a rerender that succeeds paints again.
+  instance.rerender(createElement(Text, null, 'recovered'))
+  assert.match(tty.stdout.take(), /recovered/)
+  instance.unmount()
+  assert.equal(tty.stdin.dataListeners(), 0)
 })
