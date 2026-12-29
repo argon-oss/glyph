@@ -26,7 +26,7 @@ export type SourceExcerpt = {
 }
 
 /** Lines of context shown above and below the highlighted line. */
-export const EXCERPT_CONTEXT = 2
+const EXCERPT_CONTEXT = 2
 
 function readText(readSource: SourceReader, file: string): string | undefined {
   try {
@@ -42,7 +42,8 @@ function readText(readSource: SourceReader, file: string): string | undefined {
  * Build an excerpt of `file` centered on `line`. Returns `null` when the
  * reader is absent, has no source for the file, throws, or the line is out of
  * range. `context` is the number of lines shown above and below the line and
- * must be a non-negative integer; any other value is a RangeError. A reader
+ * must be a non-negative integer (default 2 lines above and below); any other
+ * value is a RangeError. A reader
  * that throws yields no excerpt: the overlay must render the error even when
  * the source file is unreadable.
  */
