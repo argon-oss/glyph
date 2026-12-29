@@ -40,6 +40,20 @@ function setup(columns = 20, rows = 5) {
 }
 
 const CLEAR_HOME = '\u001b[2J\u001b[H'
+/** Resolve once `condition` holds; poll briefly and fail with `describe()` after the deadline. */
+async function waitFor(condition: () => boolean, describe: () => string, deadlineMs = 2000): Promise<void> {
+  const start = Date.now()
+  for (;;) {
+    if (condition()) return
+    if (Date.now() - start >= deadlineMs) {
+      throw new Error(`waitFor timed out after ${deadlineMs}ms: ${describe()}`)
+    }
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 5)
+    })
+  }
+}
+
 /** Remove SGR and cursor movements so wrapped overlay text can be matched as plain words. */
 function strip(bytes: string): string {
   return bytes.replace(/\u001b\[[0-9;?]*H/g, ' ').replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
@@ -805,7 +819,13 @@ test('an AlternateScreen mounted asynchronously enters the alternate screen befo
   const frames: FrameDiagnostics[] = []
   const instance = render(createElement(App), {...tty, onFrame: (diagnostics) => frames.push(diagnostics)})
   tty.stdout.take()
-  await new Promise((resolve) => setTimeout(resolve, 30))
+  // React schedules the async setState commit on its own task; wait for the
+  // second frame instead of guessing a delay, so the byte assertion below
+  // observes the exact sequence the session produced.
+  await waitFor(
+    () => frames.length >= 2,
+    () => `second frame not painted; frames=${frames.length} bytes=${JSON.stringify(tty.stdout.bytes())}`,
+  )
   assert.equal(tty.stdout.take(), `\u001b[?1049h${CLEAR_HOME}\u001b[1;1Halt${HIDE}`)
   // Only the first frame and the post-enter full repaint; nothing between.
   assert.equal(frames.length, 2)
