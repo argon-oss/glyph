@@ -25,6 +25,7 @@ export {
   KeyboardEvent,
   type EventPhase,
 } from './event-types.ts'
+export {defaultHandlerLookup} from './handlers.ts'
 export type {HandlerLookup, InputHandlers} from './handlers.ts'
 export {
   collectTabbable,

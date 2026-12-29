@@ -2,8 +2,10 @@
  * Routes normalized input events to the DOM tree.
  *
  * Invariants:
- * - Handlers are read only through the `HandlerLookup` seam; the DOM owns no
- *   handler fields. The default lookup yields `undefined` for every element.
+ * - Handlers are read only through the `HandlerLookup` seam. The default
+ *   lookup reads the handlers stored on each element's `handlers` attribute
+ *   (prop names accepted by the renderer); an explicit lookup replaces it.
+ *   An element without handlers contributes nothing to propagation.
  * - Propagation order is capture root -> target, then bubble target -> root.
  *   `stopPropagation` ends delivery at the next node boundary,
  *   `stopImmediatePropagation` ends delivery at once, `preventDefault` is
@@ -39,7 +41,7 @@ import {
   type FocusEvent,
 } from './event-types.ts'
 import {createFocusManager, isAttached, type FocusManager} from './focus.ts'
-import type {HandlerLookup, InputHandlers} from './handlers.ts'
+import {defaultHandlerLookup, type HandlerLookup, type InputHandlers} from './handlers.ts'
 import {hitTest} from './hit-test.ts'
 import {
   clearSelection,
@@ -176,7 +178,7 @@ function mouseOnLeft(event: MouseEvent): boolean {
 
 export function createDispatcher(root: DOMElement, options?: DispatcherOptions): InputDispatcher {
   let rects: ReadonlyMap<DOMElement, Rectangle> = options?.rects ?? new Map()
-  const lookup: HandlerLookup = options?.handlers ?? (() => undefined)
+  const lookup: HandlerLookup = options?.handlers ?? defaultHandlerLookup
   const selection = options?.selection ?? createSelectionState()
   const isBlank = options?.cellIsBlank ?? (() => false)
 
