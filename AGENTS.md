@@ -12,6 +12,7 @@ A terminal UI engine for React, built from first principles. Runtime dependencie
 4. **Composable layers, no cycles.** Each layer talks only to the layer below it. Dependencies flow downward; the public entry points are the only place that wires layers together.
 5. **Tested by evidence.** ANSI in → frames out. Every terminal protocol feature has a golden test. No feature is "done" until a test demonstrates it.
 6. **Clean from the first line.** Code is written to be read as a specification. A workaround, a special case, or a swallow-and-continue is a defect even if every test is green. The contract below is binding, not aspirational.
+7. **Simple by design (KISS).** Every design is as simple as the required behavior allows — no simpler. Simplicity means fewer concepts, owners and branches to prove correct, not fewer lines. Never simplify away external protocol conformance, error/cancellation/cleanup paths, boundary validation, security, or required functionality — that complexity is irreducible. Simplicity is an argument in review, never a reason to skip a test. The full discipline is the universal "Simplicity Discipline (KISS)" section in `~/.config/opencode/AGENTS.md`.
 
 ## Clean code contract
 
@@ -23,6 +24,7 @@ Language models drift toward locally plausible, globally wrong code: patches for
 - **Types before bodies.** Define the data shapes and the boundary of each function before implementing it. If an existing type does not fit, change the type — do not widen it with `any`, optional fields, or flags.
 - **One change, one reason.** Every edit answers a single question. An unrelated cleanup is a separate change.
 - **Design from the boundary.** A problem is fixed at the layer that owns the invariant, never at the layer where it happened to surface.
+- **Simplest design that fits the invariant.** Before coding, name the moving parts the design needs and delete any the invariant does not require (see Principle 7 and the universal Simplicity Discipline in `~/.config/opencode/AGENTS.md`). A design that needs more than two sentences of special cases is not ready.
 - **Falsification first.** For any non-trivial change, decide what observation would prove it wrong before running anything.
 
 ### Banned patterns
@@ -73,6 +75,7 @@ A slice is done only when all of these hold, verified in this order:
 3. Self-review as a stranger: explain every line, delete anything that cannot be explained, confirm nothing exists only for a specific input.
 4. No item from the banned list is present; no dependency was added beyond the React runtime (`react`, `react-reconciler`, `scheduler`) and the dev allowlist.
 5. The behavior is covered by a test that would fail without the change.
+6. The change is as simple as the invariant allows: no speculative abstraction, no second source of truth, redundant code removed in the same change, and no external-standard, error-path or validation behavior was simplified away.
 
 ## Architecture
 
