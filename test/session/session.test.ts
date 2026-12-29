@@ -1002,3 +1002,105 @@ test('a failure while building the overlay is reported to stderr and render stil
   instance.unmount()
   assert.equal(tty.stdin.dataListeners(), 0)
 })
+
+test('a non-writable console method during patchConsole rolls back the methods already patched', (t: test.TestContext) => {
+  const tty = setup()
+  const descriptor = Object.getOwnPropertyDescriptor(console, 'warn')
+  if (descriptor === undefined) throw new Error('console.warn descriptor missing')
+  const originals = {
+    log: console.log,
+    info: console.info,
+    warn: console.warn,
+    error: console.error,
+    debug: console.debug,
+  }
+  const restoreAll = (): void => {
+    Object.defineProperty(console, 'warn', descriptor)
+    console.log = originals.log
+    console.info = originals.info
+    console.error = originals.error
+    console.debug = originals.debug
+  }
+  t.after(restoreAll)
+  try {
+    // A non-writable, configurable method: the assignment throws in strict mode.
+    Object.defineProperty(console, 'warn', {...descriptor, writable: false, configurable: true})
+    assert.throws(() => render(createElement(Text, null, 'x'), {...tty, patchConsole: true}), TypeError)
+    assert.equal(console.log, originals.log)
+    assert.equal(console.info, originals.info)
+    assert.equal(console.error, originals.error)
+    assert.equal(console.debug, originals.debug)
+    assert.equal(tty.stdin.dataListeners(), 0)
+    assert.equal(tty.stdout.resizeListeners(), 0)
+    // resume() ran before the console install failed and was rolled back.
+    assert.equal(tty.stdin.resumeCalls(), 1)
+    // Restore a writable console and retry: every method is patched once and
+    // unmount restores the exact originals.
+    restoreAll()
+    const instance = render(createElement(Text, null, 'x'), {...tty, patchConsole: true})
+    assert.notEqual(console.log, originals.log)
+    assert.notEqual(console.warn, originals.warn)
+    instance.unmount()
+    assert.equal(console.log, originals.log)
+    assert.equal(console.info, originals.info)
+    assert.equal(console.warn, originals.warn)
+    assert.equal(console.error, originals.error)
+    assert.equal(console.debug, originals.debug)
+  } finally {
+    restoreAll()
+  }
+})
+
+test('a throwing resume() at startup rolls back and a retry attaches every listener', () => {
+  const tty = setup()
+  const baseResume = tty.stdin.resume.bind(tty.stdin)
+  let failOnce = true
+  const flakyStdin = {
+    ...tty.stdin,
+    resume() {
+      if (failOnce) {
+        failOnce = false
+        throw new Error('resume failed')
+      }
+      return baseResume()
+    },
+  }
+  assert.throws(() => render(createElement(Text, null, 'x'), {...tty, stdin: flakyStdin}), /resume failed/)
+  assert.equal(tty.stdin.dataListeners(), 0)
+  assert.equal(tty.stdout.resizeListeners(), 0)
+  assert.equal(tty.stdin.isPaused(), true)
+  const instance = render(createElement(Text, null, 'x'), {...tty, stdin: flakyStdin})
+  assert.equal(tty.stdin.dataListeners(), 1)
+  assert.equal(tty.stdout.resizeListeners(), 1)
+  assert.equal(tty.stdin.isPaused(), false)
+  assert.match(tty.stdout.bytes(), /x/)
+  instance.unmount()
+  assert.equal(tty.stdin.dataListeners(), 0)
+  assert.equal(tty.stdout.resizeListeners(), 0)
+})
+
+test('a throwing stdin.off during dispose still resolves waitUntilExit and attempts the remaining resets', async () => {
+  const base = setup()
+  let offCalls = 0
+  const flakyStdin = {
+    ...base.stdin,
+    off(event: 'data', listener: (chunk: string | Uint8Array) => void) {
+      offCalls += 1
+      if (offCalls === 1) throw new Error('off failed')
+      return base.stdin.off(event, listener)
+    },
+  }
+  function Titled(): ReactElement {
+    useTerminalTitle('T')
+    return createElement(Text, null, 't')
+  }
+  const instance = render(createElement(Titled), {...base, stdin: flakyStdin})
+  base.stdout.take()
+  instance.unmount()
+  await instance.waitUntilExit()
+  assert.match(base.stderr.bytes(), /off failed/)
+  assert.equal(base.stdout.resizeListeners(), 0)
+  assert.ok(base.stdout.take().startsWith('\u001b]2;\u001b\\'))
+  assert.ok(base.stdout.bytes().endsWith(SHOW))
+  assert.equal(offCalls, 1)
+})
