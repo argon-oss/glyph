@@ -1,26 +1,18 @@
 /**
  * `useSearchHighlight`: set the active search highlight while mounted.
  *
- * Invariant: `setSearchHighlight(query)` is called when the query changes and
- * `setSearchHighlight(null)` clears it on unmount. Returns the current
- * highlight as computed by the session (`{query, matchCount}`) so a consumer
- * can render "3 matches" without recomputing it; `null` means no highlight.
+ * Invariant: holds a search-highlight claim on the terminal context for the
+ * whole mount: the query is set on mount, updated when it changes, and the
+ * claim is released on unmount. Claims are stacked in mount order by the
+ * terminal context, so unmounting one owner restores the query of the most
+ * recent live owner, or clears the highlight when none remains. Returns the
+ * current highlight as computed by the session (`{query, matchCount}`) so a
+ * consumer can render "3 matches" without recomputing it; `null` means no
+ * highlight.
  */
-import {useEffect, useRef} from 'react'
-import {useTerminalContext, type SearchHighlight} from '../components/index.ts'
+import {useTerminalClaim, useTerminalContext, type SearchHighlight} from '../components/index.ts'
 
 export function useSearchHighlight(query: string | null): SearchHighlight | null {
-  const terminal = useTerminalContext()
-  const setSearchHighlight = useRef(terminal.setSearchHighlight)
-  setSearchHighlight.current = terminal.setSearchHighlight
-  useEffect(() => {
-    setSearchHighlight.current(query)
-  }, [query])
-  useEffect(
-    () => () => {
-      setSearchHighlight.current(null)
-    },
-    [],
-  )
-  return terminal.searchHighlight
+  useTerminalClaim((terminal, value) => terminal.claimSearchHighlight(value), query, JSON.stringify(query))
+  return useTerminalContext().searchHighlight
 }

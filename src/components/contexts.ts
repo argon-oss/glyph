@@ -75,6 +75,21 @@ export type SearchHighlight = {
   readonly matchCount: number
 }
 
+/**
+ * One owner's claim on a terminal-state slot (title, cursor, tab status,
+ * search highlight, alternate screen). Claims are stacked in mount order: a
+ * claim's value is what the context exposes while it is the top claim, and
+ * `release` hands the slot back to the previous claim, or to the base value
+ * when no claim remains. `update` replaces only this claim's value; it never
+ * changes the stack order or touches another owner's claim.
+ */
+export type TerminalClaim<T> = {
+  /** Replace this claim's value; takes effect in the context when the claim is on top. */
+  update(value: T): void
+  /** Remove this claim; idempotent. Restores the top remaining claim or the base. */
+  release(): void
+}
+
 export type TerminalContextValue = {
   /** Current terminal size in cells; a new value on every resize. */
   readonly viewport: Size
@@ -86,16 +101,21 @@ export type TerminalContextValue = {
   subscribeFocus(listener: (focus: TerminalFocus) => void): () => void
   /** Last title set through the context; `null` means the terminal default. */
   readonly title: string | null
-  setTitle(title: string | null): void
+  /** Claim the window title; the most recent unreleased claim owns it. */
+  claimTitle(title: string | null): TerminalClaim<string | null>
   /** Last cursor declared by a component; `null` hides the cursor. */
   readonly cursor: Cursor | null
-  setCursor(cursor: Cursor | null): void
+  /** Claim the declared cursor; the most recent unreleased claim owns it. */
+  claimCursor(cursor: Cursor | null): TerminalClaim<Cursor | null>
   readonly tabStatus: TabStatus | null
-  setTabStatus(status: TabStatus | null): void
+  /** Claim the tab status; the most recent unreleased claim owns it. */
+  claimTabStatus(status: TabStatus | null): TerminalClaim<TabStatus | null>
   readonly searchHighlight: SearchHighlight | null
-  setSearchHighlight(query: string | null): void
+  /** Claim the search query; the most recent unreleased claim owns it. */
+  claimSearchHighlight(query: string | null): TerminalClaim<string | null>
   readonly alternateScreen: boolean
-  setAlternateScreen(active: boolean): void
+  /** Claim the alternate-screen flag; the most recent unreleased claim owns it. */
+  claimAlternateScreen(active: boolean): TerminalClaim<boolean>
 }
 
 /**
@@ -107,7 +127,7 @@ export type TimingContextValue = {
   /** Schedule `callback` after `delayMs`; returns a handle for `cancelTimeout`. */
   scheduleTimeout(callback: () => void, delayMs: number): number
   cancelTimeout(handle: number): void
-  /** Schedule `callback` every `delayMs`; returns a handle for `cancelInterval`. */
+  /** Schedule `callback` every `delayMs`; returns a handle for `cancelInterval`. `delayMs` is a finite non-negative number. */
   scheduleInterval(callback: () => void, delayMs: number): number
   cancelInterval(handle: number): void
   /** Schedule `callback` for the next frame; it receives the frame timestamp in milliseconds. */

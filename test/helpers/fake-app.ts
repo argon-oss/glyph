@@ -15,6 +15,7 @@ import {
   StdoutContext,
   TerminalContext,
   TimingContext,
+  createTerminalSlot,
   type AppContextValue,
   type SearchHighlight,
   type SelectionContextValue,
@@ -179,6 +180,26 @@ export function createFakeApp(options: FakeAppOptions = {}): FakeApp {
   const tabStatusStore = createStore<TabStatus | null>(null)
   const searchStore = createStore<SearchHighlight | null>(null)
   const alternateStore = createStore(false)
+  const titleSlot = createTerminalSlot<string | null>(null, (next) => {
+    titleCalls.push(next)
+    titleStore.set(next)
+  })
+  const cursorSlot = createTerminalSlot<Cursor | null>(null, (next) => {
+    cursorCalls.push(next)
+    cursorStore.set(next)
+  })
+  const tabStatusSlot = createTerminalSlot<TabStatus | null>(null, (next) => {
+    tabStatusCalls.push(next)
+    tabStatusStore.set(next)
+  })
+  const searchSlot = createTerminalSlot<string | null>(null, (query) => {
+    searchCalls.push(query)
+    searchStore.set(query === null ? null : {query, matchCount: query.length})
+  })
+  const alternateSlot = createTerminalSlot(false, (active) => {
+    alternateScreenCalls.push(active)
+    alternateStore.set(active)
+  })
 
   const RequireAppContext = AppContext
   const appValue: AppContextValue = {
@@ -220,30 +241,15 @@ export function createFakeApp(options: FakeAppOptions = {}): FakeApp {
         focus,
         subscribeFocus: (listener) => focusStore.subscribe(() => listener(focusStore.get())),
         title,
-        setTitle(next) {
-          titleCalls.push(next)
-          titleStore.set(next)
-        },
+        claimTitle: (value) => titleSlot.claim(value),
         cursor,
-        setCursor(next) {
-          cursorCalls.push(next)
-          cursorStore.set(next)
-        },
+        claimCursor: (value) => cursorSlot.claim(value),
         tabStatus,
-        setTabStatus(next) {
-          tabStatusCalls.push(next)
-          tabStatusStore.set(next)
-        },
+        claimTabStatus: (value) => tabStatusSlot.claim(value),
         searchHighlight: search,
-        setSearchHighlight(query) {
-          searchCalls.push(query)
-          searchStore.set(query === null ? null : {query, matchCount: query.length})
-        },
+        claimSearchHighlight: (query) => searchSlot.claim(query),
         alternateScreen,
-        setAlternateScreen(active) {
-          alternateScreenCalls.push(active)
-          alternateStore.set(active)
-        },
+        claimAlternateScreen: (active) => alternateSlot.claim(active),
       }),
       [viewport, focus, title, cursor, tabStatus, search, alternateScreen],
     )

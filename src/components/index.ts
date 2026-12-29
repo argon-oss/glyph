@@ -19,6 +19,7 @@ export {
   type StdoutContextValue,
   type StdoutHandle,
   type TabStatus,
+  type TerminalClaim,
   type TerminalContextValue,
   type TerminalFocus,
   type TimingContextValue,
@@ -40,8 +41,9 @@ export {
   useRequired,
   useSelectionContext,
   useStdinContext,
-  useStdoutContext,
   useTerminalContext,
   useTimingContext,
 } from './require-context.ts'
+export {useTerminalClaim} from './use-terminal-claim.ts'
+export {createTerminalSlot, type TerminalSlot} from './terminal-state.ts'
 export type {BorderProps, ColorValue, InputHandlers, TextStyleProps} from './props.ts'

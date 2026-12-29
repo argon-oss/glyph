@@ -2,32 +2,36 @@
  * `<AlternateScreen>`: renders its children on the terminal's alternate
  * screen while mounted.
  *
- * Invariant: the component never writes escape bytes. It asks the terminal
- * context to switch (`setAlternateScreen(true)`) on mount and restores the
- * state that was active before it mounted on unmount. The children are
- * rendered through a React Fragment so the component adds no layout box of
- * its own.
+ * Invariant: the component never writes escape bytes. It holds an
+ * alternate-screen claim on the terminal context for the whole mount: on
+ * mount the claim switches the screen on, and on unmount the claim is
+ * released, which restores the previous live claim or the pre-mount state.
+ * Claims are stacked in mount order by the terminal context, so two mounted
+ * `AlternateScreen` components do not turn the screen off for each other.
+ * The children are rendered through a React Fragment so the component adds
+ * no layout box of its own.
  */
-import {Fragment, createElement, useEffect, useRef, useState} from 'react'
+import {Fragment, createElement, useEffect, useRef} from 'react'
 import type {ReactElement, ReactNode} from 'react'
+import {assertKnownProps} from './props.ts'
 import {useTerminalContext} from './require-context.ts'
 
 export type AlternateScreenProps = {
   children?: ReactNode
 }
 
+const ALTERNATE_SCREEN_PROP_NAMES: ReadonlySet<string> = new Set(['children'])
+
 export function AlternateScreen(props: AlternateScreenProps): ReactElement {
+  assertKnownProps('AlternateScreen', ALTERNATE_SCREEN_PROP_NAMES, props)
   const terminal = useTerminalContext()
-  // Captured once at mount: the terminal context value is rebuilt when any
-  // terminal state changes, so the effect must not restart on those updates.
-  const [restore] = useState(() => terminal.alternateScreen)
-  const setter = useRef(terminal.setAlternateScreen)
-  setter.current = terminal.setAlternateScreen
+  const setter = useRef(terminal.claimAlternateScreen)
+  setter.current = terminal.claimAlternateScreen
   useEffect(() => {
-    setter.current(true)
+    const claim = setter.current(true)
     return () => {
-      setter.current(restore)
+      claim.release()
     }
-  }, [restore])
+  }, [])
   return createElement(Fragment, null, props.children)
 }

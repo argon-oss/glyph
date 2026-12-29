@@ -1,36 +1,21 @@
 /**
  * `useTabStatus`: set the terminal tab status (OSC 21337) while mounted.
  *
- * Invariant: `setTabStatus(status)` is called when the value changes and
- * `setTabStatus(null)` clears it on unmount. Each field follows the termio
- * tristate: absent leaves the field unchanged, `null` clears it, a value sets
- * it. The terminal context owns the escape sequence.
+ * Invariant: holds a tab-status claim on the terminal context for the whole
+ * mount: the status is set on mount, updated when it changes, and the claim
+ * is released on unmount. Claims are stacked in mount order by the terminal
+ * context, so unmounting one owner restores the status of the most recent
+ * live owner, or `null` (cleared) when none remains. Each field follows the
+ * termio tristate: absent leaves the field unchanged, `null` clears it, a
+ * value sets it. The terminal context owns the escape sequence.
  */
-import {useEffect, useRef} from 'react'
-import {useTerminalContext, type TabStatus} from '../components/index.ts'
+import type {TabStatus} from '../components/index.ts'
+import {useTerminalClaim} from '../components/index.ts'
+
+function tabStatusKey(status: TabStatus | null): string {
+  return JSON.stringify([status?.indicator ?? null, status?.status ?? null, status?.statusColor ?? null])
+}
 
 export function useTabStatus(status: TabStatus | null): void {
-  const terminal = useTerminalContext()
-  const setTabStatus = useRef(terminal.setTabStatus)
-  setTabStatus.current = terminal.setTabStatus
-  const indicator = status?.indicator ?? null
-  const text = status?.status ?? null
-  const statusColor = status?.statusColor ?? null
-  useEffect(() => {
-    if (indicator === null && text === null && statusColor === null) {
-      setTabStatus.current(null)
-      return
-    }
-    setTabStatus.current({
-      ...(indicator === null ? {} : {indicator}),
-      ...(text === null ? {} : {status: text}),
-      ...(statusColor === null ? {} : {statusColor}),
-    })
-  }, [indicator, text, statusColor])
-  useEffect(
-    () => () => {
-      setTabStatus.current(null)
-    },
-    [],
-  )
+  useTerminalClaim((terminal, value) => terminal.claimTabStatus(value), status, tabStatusKey(status))
 }
