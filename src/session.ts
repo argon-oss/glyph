@@ -368,11 +368,11 @@ function isCtrlC(event: InputEvent): boolean {
   )
 }
 
-function autoFocusCandidate(node: DOMElement, seen: WeakSet<DOMElement>): DOMElement | null {
-  if (node.attributes.autoFocus === true && !seen.has(node)) return node
+function autoFocusCandidate(node: DOMElement, alreadyFocused: WeakSet<DOMElement>): DOMElement | null {
+  if (node.attributes.autoFocus === true && !alreadyFocused.has(node)) return node
   for (const child of node.children) {
     if (child.nodeName === '#text') continue
-    const found = autoFocusCandidate(child, seen)
+    const found = autoFocusCandidate(child, alreadyFocused)
     if (found !== null) return found
   }
   return null
@@ -453,6 +453,7 @@ function createSession(options: Options): Session {
   let pendingSync = false
   let pendingPaint = false
   let pendingAutoFocus = false
+  let settleScheduled = false
   let handlingError = false
   let alternateActive = false
   let previousFrame: Frame | undefined
@@ -472,12 +473,36 @@ function createSession(options: Options): Session {
     stdout.write(data)
   }
 
+  /**
+   * Writing through the stdout context is outside the frame loop, so the
+   * terminal content is unknown until the next frame: invalidate the diff
+   * base and the next frame is a full repaint.
+   */
   function writeStdout(data: string): void {
     stdout.write(data)
+    previousFrame = undefined
   }
 
   function writeError(error: unknown): void {
     stderr.write(formatError(error))
+  }
+
+  /** Report a failure on stderr; stderr is the last channel, so a failure there has nowhere to go. */
+  function reportQuietly(error: unknown): void {
+    try {
+      writeError(error)
+    } catch {
+      return
+    }
+  }
+
+  /** Run one best-effort step; its failure goes to stderr and never stops the next step. */
+  function tryStep(step: () => void): void {
+    try {
+      step()
+    } catch (error) {
+      reportQuietly(error)
+    }
   }
 
   function requestSync(): void {
@@ -511,12 +536,15 @@ function createSession(options: Options): Session {
   })
   const alternateSlot = createTerminalSlot<boolean>(false, (active) => {
     alternateScreen.set(active)
+    if (active !== alternateActive) {
+      alternateActive = active
+      if (started && !disposed) writeRaw(active ? ENTER_ALT_SCREEN : EXIT_ALT_SCREEN)
+      previousFrame = undefined
+    }
+    // The transition bytes and the invalidated diff base are in place before
+    // the settle loop can paint, so no frame lands on the old screen.
+    pendingPaint = true
     requestSync()
-    if (active === alternateActive || disposed) return
-    alternateActive = active
-    if (started) writeRaw(active ? ENTER_ALT_SCREEN : EXIT_ALT_SCREEN)
-    previousFrame = undefined
-    requestFrame()
   })
 
   function nextOrder(): number {
@@ -531,11 +559,25 @@ function createSession(options: Options): Session {
         if (disposed || !started) return
         pendingPaint = true
         pendingAutoFocus = true
-        if (!settling && driveDepth === 0 && inputDepth === 0) settleDriven()
+        if (!settling && driveDepth === 0 && inputDepth === 0) {
+          // A commit driven by React's own scheduler (an async state update)
+          // has not run its passive effects yet; painting in the commit would
+          // miss claims made by effects and paint a stale frame first, so the
+          // settle runs in a microtask that flushes the effects before paint.
+          if (settleScheduled) return
+          settleScheduled = true
+          queueMicrotask(() => {
+            settleScheduled = false
+            if (disposed || settling) return
+            drive(() => {
+              rendererState.root.flushSync()
+            })
+          })
+        }
       },
       onUncaughtError: (error: unknown, info: {componentStack?: string | null}) => {
         if (disposed || handlingError) {
-          writeError(error)
+          reportQuietly(error)
           return
         }
         handlingError = true
@@ -543,6 +585,11 @@ function createSession(options: Options): Session {
           pendingAutoFocus = false
           const glyphError = toGlyphError(error, info.componentStack)
           rendererState.root.render(wrap(createElement(ErrorOverview, {error: glyphError, readSource: readSourceFile})))
+        } catch (overlayError) {
+          // Rendering the overlay itself failed: the original error was
+          // already reported through the re-entered callback (handlingError),
+          // so this failure is reported and the session stays alive.
+          reportQuietly(overlayError)
         } finally {
           handlingError = false
         }
@@ -603,8 +650,20 @@ function createSession(options: Options): Session {
     }
     const bytes = serializeFrame(planned.frame, planned.patches)
     const afterSerialize = now()
-    if (bytes.length > 0) stdout.write(bytes)
-    const afterWrite = now()
+    let afterWrite = afterSerialize
+    if (bytes.length > 0) {
+      try {
+        stdout.write(bytes)
+      } catch (error) {
+        // The terminal is in an unknown state after a failed write, so the
+        // diff base is dropped and the next frame repaints fully.
+        previousFrame = undefined
+        refreshDerived()
+        reportQuietly(error)
+        return
+      }
+      afterWrite = now()
+    }
     previousFrame = planned.frame
     refreshDerived()
     const diagnostics = frameDiagnostics({
@@ -617,7 +676,15 @@ function createSession(options: Options): Session {
       },
       patches: planned.patches,
     })
-    if (onFrame !== undefined) onFrame(diagnostics)
+    if (onFrame !== undefined) {
+      // The frame is already written; a user callback failure is reported
+      // and never escapes the settle loop or corrupts the session state.
+      try {
+        onFrame(diagnostics)
+      } catch (error) {
+        reportQuietly(error)
+      }
+    }
   }
 
   function paintFrame(): void {
@@ -642,8 +709,13 @@ function createSession(options: Options): Session {
     const pending = pendingExit
     pendingExit = null
     if (pending === null) return
-    if (pending.error !== undefined) writeError(pending.error)
-    dispose()
+    try {
+      if (pending.error !== undefined) writeError(pending.error)
+    } catch (error) {
+      reportQuietly(error)
+    } finally {
+      dispose()
+    }
   }
 
   function settleDriven(): void {
@@ -731,33 +803,56 @@ function createSession(options: Options): Session {
     const restoreTabStatus = tabStatusSlot.get() !== null
     const restoreAlternate = alternateActive
     try {
-      rendererState.root.unmount()
-    } finally {
+      // Every step is best-effort: a failure in one step is reported and the
+      // remaining steps still run, so no listener, timer or terminal state is
+      // left behind because an earlier write failed.
+      tryStep(() => rendererState.root.unmount())
       if (started) {
-        stdin.off('data', onData)
-        stdout.off('resize', onResize)
-        clearTimers()
-        if (restoreConsole !== null) {
-          restoreConsole()
+        tryStep(() => {
+          stdin.off('data', onData)
+        })
+        tryStep(() => {
+          stdout.off('resize', onResize)
+        })
+        tryStep(clearTimers)
+        tryStep(() => {
+          if (restoreConsole === null) return
+          const restore = restoreConsole
           restoreConsole = null
-        }
-        stdin.pause?.()
-        if (rawHolders > 0) {
+          restore()
+        })
+        tryStep(() => {
+          stdin.pause?.()
+        })
+        tryStep(() => {
+          if (rawHolders === 0) return
           rawHolders = 0
           rawModeEnabled.set(false)
           if (rawSetRawMode !== null) rawSetRawMode(false)
-        }
-        if (restoreTitle) writeRaw(encodeTitle(null))
-        if (restoreTabStatus) writeRaw(encodeTabStatus(null))
-        if (restoreAlternate) {
+        })
+        tryStep(() => {
+          if (restoreTitle) writeRaw(encodeTitle(null))
+        })
+        tryStep(() => {
+          if (restoreTabStatus) writeRaw(encodeTabStatus(null))
+        })
+        tryStep(() => {
+          if (!restoreAlternate) return
           alternateActive = false
           alternateScreen.set(false)
           writeRaw(EXIT_ALT_SCREEN)
-        }
-        writeRaw(SHOW_CURSOR)
+        })
+        tryStep(() => {
+          writeRaw(SHOW_CURSOR)
+        })
       }
-      inputListeners.clear()
-      parser.reset()
+      tryStep(() => {
+        inputListeners.clear()
+      })
+      tryStep(() => {
+        parser.reset()
+      })
+    } finally {
       resolveExit()
     }
   }
@@ -869,6 +964,9 @@ function createSession(options: Options): Session {
     scheduleTimeout(callback, delayMs) {
       validateDelay('scheduleTimeout', delayMs)
       const handle = nextHandle++
+      // A disposed session has no timers: a fresh unregistered handle is
+      // returned and no real timer is created, so the process can exit.
+      if (disposed) return handle
       const id = setTimeout(() => {
         timeouts.delete(handle)
         runScheduled(callback)
@@ -885,6 +983,7 @@ function createSession(options: Options): Session {
     scheduleInterval(callback, delayMs) {
       validateDelay('scheduleInterval', delayMs)
       const handle = nextHandle++
+      if (disposed) return handle
       const id = setInterval(() => {
         runScheduled(callback)
       }, delayMs)
@@ -899,6 +998,7 @@ function createSession(options: Options): Session {
     },
     requestAnimationFrame(callback) {
       const handle = nextHandle++
+      if (disposed) return handle
       const id = setTimeout(() => {
         frames.delete(handle)
         const timestamp = now()
@@ -962,11 +1062,36 @@ function createSession(options: Options): Session {
     render(element) {
       if (disposed) throw new Error('glyph: cannot render after unmount')
       if (!started) {
+        // Attach first and mark started only when every step succeeded: a
+        // failed attach rolls back the earlier steps so a retry starts clean.
+        let resumed = false
+        try {
+          stdin.on('data', onData)
+          stdout.on('resize', onResize)
+          stdin.resume?.()
+          resumed = true
+          if (patchConsole) installConsole()
+        } catch (error) {
+          tryStep(() => {
+            stdin.off('data', onData)
+          })
+          tryStep(() => {
+            stdout.off('resize', onResize)
+          })
+          if (resumed) {
+            tryStep(() => {
+              stdin.pause?.()
+            })
+          }
+          tryStep(() => {
+            if (restoreConsole === null) return
+            const restore = restoreConsole
+            restoreConsole = null
+            restore()
+          })
+          throw error
+        }
         started = true
-        stdin.on('data', onData)
-        stdout.on('resize', onResize)
-        stdin.resume?.()
-        if (patchConsole) installConsole()
       }
       drive(() => {
         rendererState.root.render(wrap(element))
