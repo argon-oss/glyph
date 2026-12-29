@@ -133,3 +133,19 @@ test('truncate-end fits the logical line, then reorders it with the ellipsis as 
   const painted = paintLine('\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5', 4, {textWrap: 'truncate-end'})
   assert.equal(row(painted, 0), '\u2026\u05D2\u05D1\u05D0')
 })
+
+test('paint drops clusters removed by X9 from the painted output', () => {
+  const painted = paintLine('a\u200B \u00ADb \uFEFFc\u202B\u05D0\u05D1\u202Cd', 12)
+  const line = row(painted, 0)
+  assert.equal(line.trimEnd(), 'a b c\u05D1\u05D0d')
+  const removed: readonly (readonly [string, string])[] = [
+    ['U+200B', '\u200B'],
+    ['U+00AD', '\u00AD'],
+    ['U+FEFF', '\uFEFF'],
+    ['U+202B', '\u202B'],
+    ['U+202C', '\u202C'],
+  ]
+  for (const [name, character] of removed) {
+    assert.ok(!line.includes(character), `painted output must not contain ${name}`)
+  }
+})
