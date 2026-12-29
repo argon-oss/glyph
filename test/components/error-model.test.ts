@@ -84,3 +84,17 @@ test('GlyphError defaults the component stack to null and rejects an empty code'
   assert.equal(error.cause, undefined)
   assert.throws(() => new GlyphError({code: '', message: 'x'}), /code must not be empty/)
 })
+
+test('parseStackFrames never treats a message line containing @ as a frame', () => {
+  const stack = [
+    'Error: Failed to load user@example.com:2:3',
+    '    at a (/repo/a.ts:1:1)',
+    'Error: contact foo@bar:1:2',
+    'garbage with a space@/repo/b.ts:2:2',
+    'fn@/repo/c.ts:2:3',
+  ].join('\n')
+  assert.deepEqual(parseStackFrames(stack), [
+    {file: '/repo/a.ts', line: 1, column: 1, function: 'a'},
+    {file: '/repo/c.ts', line: 2, column: 3, function: 'fn'},
+  ])
+})
