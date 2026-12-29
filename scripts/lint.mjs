@@ -25,7 +25,7 @@ const TEST = join(ROOT, 'test')
 
 /** Layer order, lowest first, mirroring the architecture diagram in AGENTS.md. */
 const LAYERS = ['termio', 'text', 'layout', 'dom', 'renderer', 'screen', 'frame', 'input', 'components', 'hooks']
-const REACT_LAYERS = new Set(['renderer', 'components', 'hooks'])
+const REACT_LAYERS = new Set(['renderer', 'components', 'hooks', 'session'])
 /** Directories that may use timers and microtasks. */
 const TIMER_LAYERS = new Set(['renderer', 'input', 'session'])
 
