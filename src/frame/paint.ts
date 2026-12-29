@@ -19,6 +19,13 @@
  *   truncate mode takes the style of the adjacent kept cluster. A cluster
  *   whose segment background is default takes the effective box background
  *   inherited from its ancestors.
+ * - An element with `overflow: hidden` or `overflow: scroll` clips its
+ *   content: its `paintText` and its descendants paint only inside its
+ *   padding box (border box minus borders). Clipping is applied per write:
+ *   rows outside the clip are skipped, and a cluster that would straddle the
+ *   clip's left or right edge is dropped whole (never a partial wide pair),
+ *   so cells outside the clip keep whatever earlier siblings painted. Hit
+ *   rects of clipped descendants are intersected with the clip.
  */
 
 import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
@@ -117,7 +124,7 @@ export function paint(root: DOMElement, viewport: Size, cursor?: Cursor): Painte
   layout.calculateLayout(viewport.width, viewport.height)
   const screen = createScreen(viewport.width, viewport.height)
   const rects = new Map<DOMElement, Rectangle>()
-  paintElement(root, 0, 0, {screen, rects}, undefined)
+  paintElement(root, 0, 0, {screen, rects}, undefined, null)
   return {
     screen,
     cursor: cursor ?? {x: 0, y: 0, visible: false},
@@ -149,6 +156,65 @@ function computedPadding(element: DOMElement): Edges {
 
 function backgroundStyle(color: Color): TextStyle {
   return {...defaultStyle(), bg: color}
+}
+
+/** The part of `rect` inside `clip`; `rect` itself when there is no clip. */
+function clipRect(rect: Rectangle, clip: Rectangle | null): Rectangle {
+  if (clip === null) return rect
+  const x = Math.max(rect.x, clip.x)
+  const y = Math.max(rect.y, clip.y)
+  const right = Math.min(rect.x + rect.width, clip.x + clip.width)
+  const bottom = Math.min(rect.y + rect.height, clip.y + clip.height)
+  return {x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y)}
+}
+
+/**
+ * Write single-line `text` at `(x, y)` clipped to `clip` (null = unclipped).
+ * The text is cut at grapheme boundaries: a cluster wholly left of the clip
+ * is skipped, a cluster wholly right of it ends the write, and a cluster
+ * that would straddle either vertical edge is dropped whole so no partial
+ * wide pair is written. Returns the column after the last kept cluster.
+ */
+function writeClipped(
+  screen: Screen,
+  x: number,
+  y: number,
+  text: string,
+  style: TextStyle,
+  options: SetTextOptions | undefined,
+  clip: Rectangle | null,
+): number {
+  if (clip === null) return setText(screen, x, y, text, style, options)
+  if (y < clip.y || y >= clip.y + clip.height) return x
+  const left = clip.x
+  const right = clip.x + clip.width
+  let column = x
+  let first: number | null = null
+  let kept = ''
+  for (const {segment} of SEGMENTER.segment(text)) {
+    const width = stringWidth(segment)
+    if (width === 0) {
+      if (first !== null) kept += segment
+      continue
+    }
+    if (column + width <= left) {
+      column += width
+      continue
+    }
+    if (column < left || column + width > right) {
+      if (column < left) {
+        column += width
+        continue
+      }
+      break
+    }
+    if (first === null) first = column
+    kept += segment
+    column += width
+  }
+  if (first === null) return x
+  setText(screen, first, y, kept, style, options)
+  return column
 }
 
 /** Fill each row of `rect` with narrow spaces of `style`, clipped by `setText`. */
@@ -587,7 +653,7 @@ function withEffectiveBackground(cluster: PaintedCluster, effectiveBackground: C
   return {...cluster, style: {...cluster.style, bg: effectiveBackground}}
 }
 
-function paintText(screen: Screen, element: DOMElement, rect: Rectangle, effectiveBackground: Color | undefined): void {
+function paintText(screen: Screen, element: DOMElement, rect: Rectangle, effectiveBackground: Color | undefined, clip: Rectangle | null): void {
   if (element.nodeName !== 'glyph-text') return
   const border = computedBorder(element)
   const padding = computedPadding(element)
@@ -636,13 +702,31 @@ function paintText(screen: Screen, element: DOMElement, rect: Rectangle, effecti
         ...(run.hyperlink === undefined ? {} : {hyperlink: run.hyperlink}),
         ...(noSelect ? {noSelect: true} : {}),
       }
-      setText(screen, x, y, run.text, run.style, options)
+      writeClipped(screen, x, y, run.text, run.style, options, clip)
       x += stringWidth(run.text)
     }
   }
 }
 
-function paintElement(element: DOMElement, parentX: number, parentY: number, ctx: PaintContext, inheritedBackground: Color | undefined): void {
+/** The padding box: the border box minus borders, where clipped children paint. */
+function paddingBox(element: DOMElement, rect: Rectangle): Rectangle {
+  const border = computedBorder(element)
+  return {
+    x: rect.x + border.left,
+    y: rect.y + border.top,
+    width: rect.width - border.left - border.right,
+    height: rect.height - border.top - border.bottom,
+  }
+}
+
+function paintElement(
+  element: DOMElement,
+  parentX: number,
+  parentY: number,
+  ctx: PaintContext,
+  inheritedBackground: Color | undefined,
+  inheritedClip: Rectangle | null,
+): void {
   const layout = element.layout
   if (layout === null) return
   if (layout.getDisplay() === 'none') return
@@ -652,20 +736,30 @@ function paintElement(element: DOMElement, parentX: number, parentY: number, ctx
     width: layout.getComputedWidth(),
     height: layout.getComputedHeight(),
   }
-  ctx.rects.set(element, rect)
+  const clip = clipRect(rect, inheritedClip)
+  if (inheritedClip !== null && (clip.width <= 0 || clip.height <= 0)) {
+    // An ancestor's overflow clip leaves nothing of this subtree visible:
+    // it paints nothing and is not hittable. An unclipped zero-size box can
+    // still have visible children (overflow: visible), so only the inherited
+    // clip justifies skipping.
+    return
+  }
+  ctx.rects.set(element, clip)
   const style = element.style
   const effectiveBackground = style.backgroundColor ?? inheritedBackground
   if (style.backgroundColor !== undefined) {
-    fillRows(ctx.screen, rect, backgroundStyle(style.backgroundColor))
+    fillRows(ctx.screen, clipRect(rect, inheritedClip), backgroundStyle(style.backgroundColor))
   }
-  paintBorder(ctx.screen, element, rect, effectiveBackground)
-  paintText(ctx.screen, element, rect, effectiveBackground)
+  paintBorder(ctx.screen, element, clipRect(rect, inheritedClip), effectiveBackground)
+  paintText(ctx.screen, element, rect, effectiveBackground, inheritedClip)
+  const overflow = style.layout?.overflow ?? layout.getOverflow()
+  const childClip = overflow === 'visible' ? inheritedClip : clipRect(paddingBox(element, rect), inheritedClip)
   for (const child of element.children) {
     if (child.nodeName === '#text') continue
-    paintElement(child, rect.x, rect.y, ctx, effectiveBackground)
+    paintElement(child, rect.x, rect.y, ctx, effectiveBackground, childClip)
   }
   const noSelect = style.noSelect
   if (noSelect === true || noSelect === 'from-left-edge') {
-    markNoSelect(ctx.screen, rect, noSelect)
+    markNoSelect(ctx.screen, clipRect(rect, inheritedClip), noSelect)
   }
 }

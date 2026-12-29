@@ -437,6 +437,11 @@ export class LayoutNodeImpl implements LayoutNode, LayoutInternals {
     this.apply({overflow})
   }
 
+  getOverflow(): LayoutOverflow {
+    this.assertAlive()
+    return this.style.overflow
+  }
+
   setMargin(edge: LayoutEdgeType, value: number): void {
     this.apply(insetPatch('margin', edge, value, `setMargin.${edge}`))
   }

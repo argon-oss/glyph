@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   appendChild,
   createElement,
+  createText,
   setStyle,
   type BorderStyle,
   type DOMElement,
@@ -23,6 +24,13 @@ function box(style: ElementStyle = {}, ...children: DOMElement[]): DOMElement {
   const element = createElement('glyph-box')
   setStyle(element, style)
   for (const child of children) appendChild(element, child)
+  return element
+}
+
+function textBox(content: string, style: ElementStyle = {}): DOMElement {
+  const element = createElement('glyph-text')
+  setStyle(element, style)
+  appendChild(element, createText(content))
   return element
 }
 
@@ -384,4 +392,44 @@ test('paint is pure: repeated paints produce identical screens and leave the tre
     }
   }
   assert.equal(app.dirty, true)
+})
+
+test('overflow hidden clips text and descendants to the padding box', () => {
+  const innerText = textBox('aaaaaa', {layout: {width: 6, height: 1}})
+  const clipper = box({border: 'single', layout: {width: 4, height: 3, overflow: 'hidden'}}, innerText)
+  const sibling = box({layout: {width: 5, height: 1}}, textBox('AFTER'))
+  const painted = paint(root(box({layout: {width: 6, flexDirection: 'column'}}, clipper, sibling)), {width: 6, height: 6})
+  assert.equal(row(painted, 0).trimEnd(), '\u250c\u2500\u2500\u2510')
+  assert.equal(row(painted, 1).trimEnd(), '\u2502aa\u2502')
+  assert.equal(row(painted, 2).trimEnd(), '\u2514\u2500\u2500\u2518')
+  assert.equal(row(painted, 3), 'AFTER ')
+  // The clipped child's rect is intersected with the clip (padding box 2x1).
+  assert.deepEqual(rectOf(painted, innerText), {x: 1, y: 1, width: 2, height: 1})
+})
+
+test('overflow hidden clips wide clusters whole at the edge and leaves outside cells untouched', () => {
+  // Padding box is columns 1..2 (width 2): 'a' fits at 1, the wide cluster
+  // needs columns 2..3 and would straddle the right edge, so it is dropped
+  // whole and the write ends there; columns outside the clip stay blank.
+  const clipped = box({layout: {width: 3, height: 1, overflow: 'hidden', paddingLeft: 1}}, textBox('a\u4e2db\u4e2d', {layout: {width: 6, height: 1}}))
+  const painted = paint(root(clipped), {width: 6, height: 1})
+  assert.equal(row(painted, 0), ' a    ')
+  assert.equal(cell(painted, 2, 0).text, ' ')
+  // A wide cluster that fits inside the clip is painted intact.
+  const fitting = box({layout: {width: 4, height: 1, overflow: 'hidden', paddingLeft: 1}}, textBox('a\u4e2d', {layout: {width: 6, height: 1}}))
+  const inside = paint(root(fitting), {width: 6, height: 1})
+  assert.equal(row(inside, 0).trimEnd(), ' a\u4e2d')
+  assert.equal(cell(inside, 2, 0).text, '\u4e2d')
+  assert.equal(cell(inside, 2, 0).width, 2)
+})
+
+test('overflow hidden fully clips a child outside the window: no paint, no rect', () => {
+  const insideChild = box({backgroundColor: GREEN, layout: {width: 2, height: 1}})
+  const belowWindow = box({backgroundColor: BLUE, layout: {position: 'absolute', top: 5, left: 0, width: 2, height: 1}})
+  const clipper = box({layout: {width: 4, height: 2, overflow: 'hidden'}}, insideChild, belowWindow)
+  const painted = paint(root(clipper), {width: 6, height: 3})
+  assert.equal(painted.rects.has(insideChild), true)
+  assert.equal(painted.rects.has(belowWindow), false)
+  assert.deepEqual(cell(painted, 0, 0).style.bg, GREEN)
+  assert.deepEqual(cell(painted, 3, 0).style.bg, defaultStyle().bg)
 })

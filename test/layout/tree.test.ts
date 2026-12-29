@@ -249,6 +249,7 @@ test('insertChild and removeChild reject foreign LayoutNode implementations', ()
     setPositionPercent() {},
     setPositionAuto() {},
     setOverflow() {},
+    getOverflow: () => 'visible',
     setMargin() {},
     setPadding() {},
     setBorder() {},

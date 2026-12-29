@@ -314,6 +314,7 @@ export interface LayoutNode {
   setPositionPercent(edge: LayoutEdge, value: number): void
   setPositionAuto(edge: LayoutEdge): void
   setOverflow(overflow: LayoutOverflow): void
+  getOverflow(): LayoutOverflow
   setMargin(edge: LayoutEdge, value: number): void
   setPadding(edge: LayoutEdge, value: number): void
   setBorder(edge: LayoutEdge, value: number): void
