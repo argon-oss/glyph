@@ -421,8 +421,8 @@ function createSession(options: Options): Session {
   const patchConsole = options.patchConsole ?? false
   const onFrame = options.onFrame
 
-  const rawSetRawMode = typeof stdin.setRawMode === 'function' ? stdin.setRawMode.bind(stdin) : null
-  const rawModeSupported = stdin.isTTY === true && rawSetRawMode !== null
+  const rawSetRawMode = stdin.isTTY === true && typeof stdin.setRawMode === 'function' ? stdin.setRawMode.bind(stdin) : null
+  const rawModeSupported = rawSetRawMode !== null
 
   const rawModeEnabled = createStore(false)
   const viewport = createStore<Size>(readViewport(stdout))
