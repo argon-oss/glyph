@@ -73,8 +73,8 @@
             <tr><td><code>screen/</code></td><td>Interned cell grid, region ops, patch diffing</td><td>Frames are values; <code>Frame</code> in, <code>Patch[]</code> out; no string diffing.</td></tr>
             <tr><td><code>frame/</code></td><td>Frame model, DOM-to-screen paint, ANSI serialization, diagnostics</td><td><code>paint</code> is pure (no React, no serialization, no DOM mutation); <code>FrameDiagnostics</code> is data.</td></tr>
             <tr><td><code>input/</code></td><td>Key, mouse, paste and response parsers; dispatcher, focus, hit-test, selection</td><td>Streaming decoding across chunk boundaries; dispatch consumes painted rects.</td></tr>
-            <tr><td><code>components/</code></td><td>Box, Text, ScrollBox, Button, Link, App, contexts, error overlay</td><td>Not started. React function components; colors resolved here.</td></tr>
-            <tr><td><code>hooks/</code></td><td>useInput, useApp, useSelection and other React hooks</td><td>Not started.</td></tr>
+            <tr><td><code>components/</code></td><td>Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, GlyphError, stack parser, contexts</td><td>Built. React function components; colors resolved here; no process, node or timers.</td></tr>
+            <tr><td><code>hooks/</code></td><td>useInput, useApp, useStdin, useSelection and the rest of the hook surface</td><td>Built. Read the session contexts; timers go through TimingContext.</td></tr>
             <tr><td><code>session.ts</code></td><td><code>render</code> / <code>createRoot</code>, instances, streams, lifecycle</td><td>Not started. The only stateful boundary; explicit listener cleanup on every path.</td></tr>
             <tr><td><code>src/index.ts</code></td><td>Public API surface</td><td>Currently <code>export {}</code>; no public API and no npm release yet.</td></tr>
           </tbody>
@@ -165,8 +165,8 @@
   screen/     interned cell grid, region ops, patch diffing
   frame/      frame model, paint, clear decisions, ANSI serialization, diagnostics
   input/      key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection
-  components/ React components (not started)
-  hooks/      React hooks (not started)
+  components/ React components, contexts, GlyphError, stack parser, ErrorOverview
+  hooks/      React hooks over the contexts
   session.ts  the single stateful boundary (not started)
   index.ts    public API surface (export {})
 scripts/      audit-deps.mjs, lint.mjs (dependency-free), generate-unicode.mjs

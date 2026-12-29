@@ -4,7 +4,7 @@ A terminal UI engine for React with a single runtime: `react` and its host-confi
 
 `glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is implemented in the text layer and applied by paint, which drops removed formatting and zero-width bidi controls.
 
-> **Status:** implementation in progress. Built and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`) and `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props). Remaining: `components`, `hooks`, `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
+> **Status:** implementation in progress. Built and reviewed: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`), `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props), `components` (Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, `GlyphError`, stack-frame parser, session contexts) and `hooks` (useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight). Remaining: `session.ts` and the public `src/index.ts` export surface — the API below is the target surface. The architecture is defined in [AGENTS.md](./AGENTS.md); the repository has no public API yet.
 
 ## Why
 
@@ -72,11 +72,11 @@ Options: `stdout`, `stdin`, `stderr`, `exitOnCtrlC`, `patchConsole`, `onFrame`.
 
 ### Components
 
-`Box` · `Text` · `ScrollBox` · `Button` · `Link` · `Spacer` · `Newline` · `AlternateScreen` · `ErrorOverview`
+`Box` · `Text` · `ScrollBox` · `Button` · `Link` · `Spacer` · `Newline` · `AlternateScreen` · `ErrorOverview` (plus `GlyphError`, `parseStackFrames` and the session contexts). Implemented in `src/components/`; `Button` activates on click and on Enter/Space while focused; `ScrollBox` renders only the visible row window and scrolls with Up/Down/PageUp/PageDown while focused (the engine has no paint-level clip yet); `AlternateScreen` toggles the terminal context, which owns the escape bytes.
 
 ### Hooks
 
-`useInput` · `useApp` · `useStdin` · `useSelection` · `useHasSelection` · `useTerminalFocus` · `useTerminalTitle` · `useTerminalViewport` · `useDeclaredCursor` · `useInterval` · `useAnimationFrame` · `useTabStatus` · `useSearchHighlight`
+`useInput` · `useApp` · `useStdin` · `useSelection` · `useHasSelection` · `useTerminalFocus` · `useTerminalTitle` · `useTerminalViewport` · `useDeclaredCursor` · `useInterval` · `useAnimationFrame` · `useTabStatus` · `useSearchHighlight`. Implemented in `src/hooks/`; each reads a context supplied by the session, and a missing provider throws `glyph: <hook> must be used within a glyph app`. Timers go through a `TimingContext`, never directly.
 
 ### Events
 
@@ -104,8 +104,8 @@ src/
   screen/     interned cell grid, region ops, patch diffing
   frame/      clear decisions, frame planning, ANSI serialization, diagnostics
   input/      key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection, handler props
-  components/ React components (not started)
-  hooks/      React hooks (not started)
+  components/ React components, session contexts, GlyphError, stack-frame parser, ErrorOverview
+  hooks/      React hooks over the contexts (input, selection, terminal, timing)
   session.ts  the single stateful boundary (not started)
 scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
