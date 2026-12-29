@@ -153,4 +153,4 @@ CI runs `npm ci --ignore-scripts`, `npm run audit:deps`, `npm audit --omit=optio
 
 ## Brand assets
 
-Organization brand assets are served from [`argon-cdn`](https://github.com/argon-oss/argon-cdn) through jsDelivr; the site is dark-only and uses the dark avatar `https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png` (both `avatar-dark.png` and `avatar-light.png` live in argon-cdn for light surfaces).
+Organization brand assets are served from [`argon-cdn`](https://github.com/argon-oss/argon-cdn) through jsDelivr; the site is dark-only and uses the dark avatar `https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png` (both `avatar-dark.png` and `avatar-light.png` live in argon-cdn for light surfaces). The `site/` pages load the shared stylesheet and favicon set pinned to `argon-cdn@v3` (`@v3/design/argon.css` and `@v3/favicon/`), enforced by `node scripts/check-site.mjs`.
