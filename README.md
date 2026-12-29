@@ -60,6 +60,10 @@ root.render(<App />);
 root.unmount();
 ```
 
+A complete, runnable example lives in [`examples/todo.ts`](./examples/todo.ts) — a small
+todo list (arrows, space to toggle, `a` to add, `d` to delete, `c` to clear, `q` to quit).
+Run it in a real terminal with `npm run demo` after cloning the repository.
+
 ## API surface
 
 ### Session
@@ -108,6 +112,7 @@ src/
   hooks/      React hooks over the contexts (input, selection, terminal, timing)
   session.ts  the single stateful boundary: streams, raw mode, input dispatch, frame loop, terminal state, error boundary
   index.ts    public API surface (the only package entry)
+examples/     runnable demo app (todo.ts)
 scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
 docs/         architectural decisions and agent briefs

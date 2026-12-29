@@ -93,6 +93,7 @@ src/
   hooks/         useInput, useApp, useSelection, useTerminalViewport, ...
   session.ts     render / createRoot / instances; owns streams and lifecycle
   index.ts       public API surface
+examples/        runnable demo apps against the public API (not part of the package)
 ```
 
 ### Module boundary rule (binding)
