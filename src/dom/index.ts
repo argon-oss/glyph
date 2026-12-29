@@ -13,16 +13,20 @@ export {
 } from './element.ts'
 export {appendChild, insertBefore, removeChild} from './tree.ts'
 export {layoutText, plainText, textSegments} from './text.ts'
+export {HANDLER_NAMES} from './types.ts'
 export type {
   AttributeName,
   BorderSide,
   BorderStyle,
   BorderText,
   DOMElement,
+  DOMHandler,
+  DOMHandlers,
   DOMNode,
   ElementAttributes,
   ElementName,
   ElementStyle,
+  HandlerName,
   NodeName,
   TextNode,
   TextSegment,

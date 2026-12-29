@@ -95,9 +95,47 @@ export type ElementAttributes = {
   readonly href?: string
   readonly tabIndex?: number
   readonly autoFocus?: boolean
+  /**
+   * Input handlers keyed by prop name. Stored opaquely because the DOM layer
+   * sits below `input` and may not name its event types; the renderer
+   * validates every value is a function and the input layer narrows the map
+   * to `InputHandlers` when it reads it.
+   */
+  readonly handlers?: DOMHandlers
 }
 
 export type AttributeName = keyof ElementAttributes
+
+/**
+ * The accepted handler prop names. Shared by the renderer (which accepts and
+ * validates exactly these props) and the input layer (which reads exactly
+ * these keys); any other `on*` prop is an unknown prop.
+ */
+export const HANDLER_NAMES = [
+  'onClick',
+  'onKeyDown',
+  'onKeyDownCapture',
+  'onFocus',
+  'onFocusCapture',
+  'onBlur',
+  'onBlurCapture',
+  'onPaste',
+  'onPasteCapture',
+  'onMouseEnter',
+  'onMouseLeave',
+] as const
+
+export type HandlerName = (typeof HANDLER_NAMES)[number]
+
+/**
+ * Opaque stored handler. The DOM only requires a function; the input layer
+ * declares the event parameter type and the renderer rejects non-functions,
+ * so a stored handler is assignable to the matching `InputHandlers` field
+ * without the DOM naming any input type.
+ */
+export type DOMHandler = (...args: unknown[]) => void
+
+export type DOMHandlers = Partial<Record<HandlerName, DOMHandler>>
 
 /** Resolved text run for rendering: complete TextStyle (termio) + hyperlink. */
 export type TextSegment = {
