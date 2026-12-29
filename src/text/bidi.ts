@@ -242,7 +242,6 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
   const stack: EmbeddingEntry[] = [{level: paragraphLevel, override: 'neutral', isolate: false}]
   let overflowIsolateCount = 0
   let overflowEmbeddingCount = 0
-  let validIsolateCount = 0
   const frames: {readonly index: number; readonly overflow: boolean}[] = []
   const matches = new Map<number, number>()
 
@@ -307,7 +306,6 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
         const newLevel = leastGreaterLevel(top().level, rtl ? 1 : 0)
         if (newLevel <= 125 && overflowIsolateCount === 0 && overflowEmbeddingCount === 0) {
           stack.push({level: newLevel, override: 'neutral', isolate: true})
-          validIsolateCount++
           frames.push({index: item.index, overflow: false})
         } else {
           overflowIsolateCount++
@@ -325,7 +323,6 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
             overflowIsolateCount--
             item.level = top().level
           } else {
-            validIsolateCount--
             let poppedIsolate = false
             while (stack.length > 1 && !poppedIsolate) {
               const entry = stack.pop()
@@ -350,7 +347,6 @@ function runExplicitPhase(items: BidiItem[], paragraphLevel: 0 | 1): ReadonlyMap
         stack.length = 1
         overflowIsolateCount = 0
         overflowEmbeddingCount = 0
-        validIsolateCount = 0
         frames.length = 0
         break
       }
