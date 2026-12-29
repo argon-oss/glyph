@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createElement} from 'react'
-import {Box, Button, Text} from '../../src/components/index.ts'
+import {Text} from '../../src/components/index.ts'
+import {Box, Button} from '../../src/components/index.ts'
 import {createDispatcher} from '../../src/input/index.ts'
 import type {KeyEvent, MouseEvent} from '../../src/input/index.ts'
-import {mount} from '../helpers/components.ts'
+import {createElement} from 'react'
+import {invalid, mount} from '../helpers/components.ts'
 
 const NONE = {ctrl: false, shift: false, meta: false, super: false}
 
@@ -14,10 +15,6 @@ function mouse(kind: MouseEvent['kind'], x: number, y: number): MouseEvent {
 
 function key(name: KeyEvent['name'], text: string | null = null): KeyEvent {
   return {type: 'key', text, name, modifiers: NONE, eventType: 1, sequence: text ?? name ?? ''}
-}
-
-function invalid(type: unknown, props: Record<string, unknown>): ReturnType<typeof createElement> {
-  return createElement(type as never, props as never)
 }
 
 test('Button renders a focusable box with tabIndex 0 by default', () => {

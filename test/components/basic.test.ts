@@ -2,14 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createElement} from 'react'
 import {Box, Link, Newline, Spacer, Text} from '../../src/components/index.ts'
-import type {ClickEvent} from '../../src/input/index.ts'
 import {LayoutEdge} from '../../src/layout/index.ts'
-import {mount} from '../helpers/components.ts'
-
-/** Build an element with props the type checker rejects, to test runtime validation. */
-function invalid(type: unknown, props: Record<string, unknown>): ReturnType<typeof createElement> {
-  return createElement(type as never, props as never)
-}
+import type {ClickEvent} from '../../src/input/index.ts'
+import {invalid, mount} from '../helpers/components.ts'
 
 test('Box renders a glyph-box and maps layout, border and color props', () => {
   const m = mount(
@@ -58,8 +53,7 @@ test('Box renders a glyph-box and maps layout, border and color props', () => {
 
 test('Box leaves an undefined style absent and accepts no children', () => {
   const m = mount(createElement(Box))
-  const box = m.find('glyph-box')
-  assert.deepEqual(box.style, {})
+  assert.deepEqual(m.find('glyph-box').style, {})
   assert.equal(m.shape(), 'box')
 })
 
@@ -159,8 +153,7 @@ test('Newline is a virtual text carrier with a newline run inside Text', () => {
   assert.equal(m.shape(), 'text("a",virtual-text("\\n"),"b")')
   const outside = mount(createElement(Newline))
   assert.equal(outside.shape(), 'text("\\n")')
-  const painted = outside.paint({width: 4, height: 3})
-  assert.equal(painted.screen.height, 3)
+  assert.equal(outside.paint({width: 4, height: 3}).screen.height, 3)
 })
 
 test('Link renders a glyph-link with href, text styles and handlers', () => {
@@ -178,9 +171,6 @@ test('Link renders a glyph-link with href, text styles and handlers', () => {
   assert.equal(link.attributes.handlers?.onClick, onClick)
   assert.deepEqual(link.style.text, {color: {type: 'named', name: 'blue'}, underline: true})
   assert.equal(m.text(), 'see site')
-  assert.throws(() => mount(createElement(Link as never, {href: ''} as never, 'x')), /non-empty string "href"/)
-  assert.throws(
-    () => mount(createElement(Text, null, createElement(Link as never, {href: 'https://x', bogus: 1} as never, 'x'))),
-    /unknown prop/,
-  )
+  assert.throws(() => mount(invalid(Link, {href: ''}, 'x')), /non-empty string "href"/)
+  assert.throws(() => mount(createElement(Text, null, invalid(Link, {href: 'https://x', bogus: 1}, 'x'))), /unknown prop/)
 })
