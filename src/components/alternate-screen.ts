@@ -6,8 +6,10 @@
  * alternate-screen claim on the terminal context for the whole mount: on
  * mount the claim switches the screen on, and on unmount the claim is
  * released, which restores the previous live claim or the pre-mount state.
- * Claims are stacked in mount order by the terminal context, so two mounted
- * `AlternateScreen` components do not turn the screen off for each other.
+ * Claims are ordered by tree position in the terminal context (a descendant
+ * overrides its ancestor, a later sibling overrides an earlier one), so two
+ * mounted `AlternateScreen` components do not turn the screen off for each
+ * other.
  * The children are rendered through a React Fragment so the component adds
  * no layout box of its own.
  */
@@ -27,8 +29,13 @@ export function AlternateScreen(props: AlternateScreenProps): ReactElement {
   const terminal = useTerminalContext()
   const setter = useRef(terminal.claimAlternateScreen)
   setter.current = terminal.claimAlternateScreen
+  // The rank is taken during render so the first-render order is kept for the
+  // whole mount; an ancestor renders before its descendants.
+  const orderRef = useRef<number | null>(null)
+  if (orderRef.current === null) orderRef.current = terminal.nextOrder()
+  const order = orderRef.current
   useEffect(() => {
-    const claim = setter.current(true)
+    const claim = setter.current(true, order)
     return () => {
       claim.release()
     }

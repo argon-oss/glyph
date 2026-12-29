@@ -13,6 +13,6 @@
 import {useTerminalClaim, useTerminalContext, type SearchHighlight} from '../components/index.ts'
 
 export function useSearchHighlight(query: string | null): SearchHighlight | null {
-  useTerminalClaim((terminal, value) => terminal.claimSearchHighlight(value), query, JSON.stringify(query))
+  useTerminalClaim((terminal, value, order) => terminal.claimSearchHighlight(value, order), query, JSON.stringify(query))
   return useTerminalContext().searchHighlight
 }

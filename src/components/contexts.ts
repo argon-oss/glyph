@@ -77,11 +77,14 @@ export type SearchHighlight = {
 
 /**
  * One owner's claim on a terminal-state slot (title, cursor, tab status,
- * search highlight, alternate screen). Claims are stacked in mount order: a
- * claim's value is what the context exposes while it is the top claim, and
- * `release` hands the slot back to the previous claim, or to the base value
- * when no claim remains. `update` replaces only this claim's value; it never
- * changes the stack order or touches another owner's claim.
+ * search highlight, alternate screen). Claims are ordered by the tree-position
+ * rank passed to the claim method (`nextOrder()`): the live claim with the
+ * highest rank owns the slot, so a mounted descendant overrides its ancestor
+ * and a later sibling overrides an earlier one. A claim's value is what the
+ * context exposes while it is the top claim, and `release` hands the slot back
+ * to the highest remaining claim, or to the base value when no claim remains.
+ * `update` replaces only this claim's value; it never changes the order or
+ * touches another owner's claim.
  */
 export type TerminalClaim<T> = {
   /** Replace this claim's value; takes effect in the context when the claim is on top. */
@@ -99,23 +102,29 @@ export type TerminalContextValue = {
    */
   readonly focus: TerminalFocus
   subscribeFocus(listener: (focus: TerminalFocus) => void): () => void
+  /**
+   * Allocate the next tree-position rank for a claim; strictly increasing.
+   * Owners allocate a rank during render so an ancestor's rank is lower than
+   * its descendants' even though React runs the ancestor's effect last.
+   */
+  nextOrder(): number
   /** Last title set through the context; `null` means the terminal default. */
   readonly title: string | null
-  /** Claim the window title; the most recent unreleased claim owns it. */
-  claimTitle(title: string | null): TerminalClaim<string | null>
+  /** Claim the window title at `order`; the highest live order owns it. */
+  claimTitle(title: string | null, order: number): TerminalClaim<string | null>
   /** Last cursor declared by a component; `null` hides the cursor. */
   readonly cursor: Cursor | null
-  /** Claim the declared cursor; the most recent unreleased claim owns it. */
-  claimCursor(cursor: Cursor | null): TerminalClaim<Cursor | null>
+  /** Claim the declared cursor at `order`; the highest live order owns it. */
+  claimCursor(cursor: Cursor | null, order: number): TerminalClaim<Cursor | null>
   readonly tabStatus: TabStatus | null
-  /** Claim the tab status; the most recent unreleased claim owns it. */
-  claimTabStatus(status: TabStatus | null): TerminalClaim<TabStatus | null>
+  /** Claim the tab status at `order`; the highest live order owns it. */
+  claimTabStatus(status: TabStatus | null, order: number): TerminalClaim<TabStatus | null>
   readonly searchHighlight: SearchHighlight | null
-  /** Claim the search query; the most recent unreleased claim owns it. */
-  claimSearchHighlight(query: string | null): TerminalClaim<string | null>
+  /** Claim the search query at `order`; the highest live order owns it. */
+  claimSearchHighlight(query: string | null, order: number): TerminalClaim<string | null>
   readonly alternateScreen: boolean
-  /** Claim the alternate-screen flag; the most recent unreleased claim owns it. */
-  claimAlternateScreen(active: boolean): TerminalClaim<boolean>
+  /** Claim the alternate-screen flag at `order`; the highest live order owns it. */
+  claimAlternateScreen(active: boolean, order: number): TerminalClaim<boolean>
 }
 
 /**
