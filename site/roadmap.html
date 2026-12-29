@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Status &amp; roadmap — glyph | Argon OSS</title>
-<meta name="description" content="Current implementation status and next slices for glyph: 816 tests green on main, engine layers built and reviewed, React-facing components, hooks, session and public API still ahead.">
+<meta name="description" content="Current implementation status and next slices for glyph: 826 tests green on main, engine layers built and reviewed, React-facing components, hooks, session and public API still ahead.">
 <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png">
 <link rel="stylesheet" href="./site.css?v=ea7a4b5a">
 <meta property="og:type" content="website">
@@ -49,10 +49,10 @@
       <div class="section-head">
         <p class="eyebrow">Current state</p>
         <h2>Green on main</h2>
-        <p>Verification on <code>main</code>: 816 tests, typecheck, lint and build are green. CI is required on <code>main</code> before merge.</p>
+        <p>Verification on <code>main</code>: 826 tests, typecheck, lint and build are green. CI is required on <code>main</code> before merge.</p>
       </div>
       <div class="strip">
-        <div class="strip-item"><strong>816 tests</strong><span>Unit tests plus golden fixtures via <code>node:test</code>.</span></div>
+        <div class="strip-item"><strong>826 tests</strong><span>Unit tests plus golden fixtures via <code>node:test</code>.</span></div>
         <div class="strip-item"><strong>2 frame fixtures</strong><span>Byte-level specifications in <code>test/golden/</code>.</span></div>
         <div class="strip-item"><strong>Four checks green</strong><span><code>npm test</code>, <code>typecheck</code>, <code>lint</code>, <code>build</code>.</span></div>
         <div class="strip-item"><strong>Node 22+</strong><span>ES2023 target, built-in type stripping, no build step for tests.</span></div>
@@ -78,13 +78,12 @@
             <li><strong>renderer</strong> — React host config with synchronous transition/Suspense semantics</li>
             <li><strong>screen</strong> — interned cell grid and patch diffs</li>
             <li><strong>frame</strong> — model, planning, serialization, diagnostics and DOM-to-screen <code>paint</code>; two golden fixtures</li>
-            <li><strong>input</strong> — key/mouse/paste/response parsers, dispatcher, focus, hit-test and selection</li>
+            <li><strong>input</strong> — key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection and event-handler props (<code>onClick</code>, <code>onKeyDown</code>, focus, blur, paste, hover)</li>
           </ul>
         </div>
         <div class="status-col next">
           <h3>Next</h3>
           <ul class="check-list todo">
-            <li><strong>Event handler props</strong> on the element tree</li>
             <li><strong>components/</strong> — Box, Text, ScrollBox, Button, Link, App contexts and ErrorOverview</li>
             <li><strong>hooks/</strong> — useInput, useApp, useSelection and the rest of the target hook surface</li>
             <li><strong>session.ts</strong> — streams, lifecycle, error boundary and cancellation paths</li>
