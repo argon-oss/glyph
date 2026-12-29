@@ -927,26 +927,43 @@ function createSession(options: Options): Session {
   // -- Console patching -------------------------------------------------------
 
   function installConsole(): void {
-    const originals = new Map<(typeof CONSOLE_METHODS)[number], (...args: unknown[]) => void>()
-    for (const method of CONSOLE_METHODS) {
-      const original = console[method]
-      originals.set(method, original)
-      console[method] = (...args: unknown[]): void => {
-        if (disposed) {
-          original.apply(console, args)
-          return
+    // The restore covers exactly the methods that were replaced, and it is
+    // registered before the first replacement: a failing assignment (a
+    // non-writable console method) must still restore the ones already
+    // patched, and a later restore must never treat a patched method as the
+    // original.
+    const replaced = new Map<(typeof CONSOLE_METHODS)[number], (...args: unknown[]) => void>()
+    const restore = (): void => {
+      const pending = [...replaced.entries()].reverse()
+      replaced.clear()
+      for (const [method, original] of pending) {
+        try {
+          console[method] = original
+        } catch (error) {
+          reportQuietly(error)
         }
-        const text = format(...args)
-        writeRaw(`${text}\n`)
-        previousFrame = undefined
-        requestFrame()
       }
     }
-    restoreConsole = () => {
+    restoreConsole = restore
+    try {
       for (const method of CONSOLE_METHODS) {
-        const original = originals.get(method)
-        if (original !== undefined) console[method] = original
+        const original = console[method]
+        console[method] = (...args: unknown[]): void => {
+          if (disposed) {
+            original.apply(console, args)
+            return
+          }
+          const text = format(...args)
+          writeRaw(`${text}\n`)
+          previousFrame = undefined
+          requestFrame()
+        }
+        replaced.set(method, original)
       }
+    } catch (error) {
+      restore()
+      restoreConsole = null
+      throw error
     }
   }
 
