@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture — glyph | Argon OSS</title>
+<meta name="description" content="The layer chain, module boundary rule, invariants, decisions D1–D8, Unicode 18.0.0 bidi conformance and repository layout of glyph, a terminal UI engine for React.">
+<link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png">
+<link rel="stylesheet" href="./site.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Architecture — glyph | Argon OSS">
+<meta property="og:description" content="Layers, invariants, clean-room rules and architectural decisions D1–D8 behind the glyph terminal UI engine.">
+<meta property="og:image" content="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png">
+<meta property="og:url" content="https://argon-oss.github.io/glyph/architecture.html">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <nav class="nav" aria-label="Main navigation">
+      <a class="brand" href="./index.html">
+        <img src="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png" alt="Argon OSS" width="34" height="34">
+        <span><span class="brand-name">argon-oss</span> <span class="brand-sub">/ glyph</span></span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="./index.html#features">Features</a></li>
+        <li><a href="./architecture.html" aria-current="page">Architecture</a></li>
+        <li><a href="./roadmap.html">Status</a></li>
+        <li><a href="./index.html#ecosystem">Ecosystem</a></li>
+        <li><a href="https://github.com/argon-oss/glyph">GitHub</a></li>
+      </ul>
+      <a class="btn btn-primary btn-sm" href="https://github.com/argon-oss/glyph#readme">Read the docs</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="page-head">
+    <div class="wrap">
+      <p class="eyebrow">Architecture</p>
+      <h1>How glyph is built</h1>
+      <p class="lead">A terminal UI engine written bottom-up from first principles. The binding specification lives in <a href="https://github.com/argon-oss/glyph/blob/main/AGENTS.md">AGENTS.md</a>; the reasoning behind each decision lives in <a href="https://github.com/argon-oss/glyph/blob/main/docs/decisions.md">docs/decisions.md</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="layers">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Layer chain</p>
+        <h2>Dependencies flow downward only</h2>
+        <p>Each layer has a directory and an <code>index.ts</code> that is its entire public surface. Outside a layer, import only from that <code>index.ts</code>; cycles are never allowed, not even through index files. The public package surface is <code>src/index.ts</code> and nothing else.</p>
+      </div>
+      <div class="chain" aria-label="Layer chain: termio to text to layout to dom and renderer to screen and frame to input to components and hooks to session">
+        <span class="chain-node"><code>termio</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>text</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>layout</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>dom/renderer</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>screen/frame</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>input</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>components/hooks</code></span><span class="chain-arrow" aria-hidden="true">→</span>
+        <span class="chain-node"><code>session</code></span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Layer</th><th>Owns</th><th>State / boundary</th></tr></thead>
+          <tbody>
+            <tr><td><code>termio/</code></td><td>ANSI/VT parser: SGR, CSI, OSC, DCS, ESC to semantic actions</td><td>Depends on nothing; incremental feeding across chunks; malformed input yields an error action, never a throw.</td></tr>
+            <tr><td><code>text/</code></td><td>Grapheme width, wrapping, tab stops, SGR emission, UAX #9 bidi</td><td>Depends on <code>termio</code>; generated Unicode 18.0.0 tables; pure measurement.</td></tr>
+            <tr><td><code>layout/</code></td><td>Flex layout engine and geometry types (Point, Size, Rectangle, Edges)</td><td>Pure function of element tree and available size; no terminal-shaped dependency; no Yoga.</td></tr>
+            <tr><td><code>dom/</code></td><td>Typed element and text tree, attributes, styles, dirty propagation</td><td>Locally mutable tree; mutations mark ancestors dirty.</td></tr>
+            <tr><td><code>renderer/</code></td><td>React host config on <code>react-reconciler</code></td><td>The only layer importing <code>react-reconciler</code>; synchronous commit semantics for transitions and Suspense.</td></tr>
+            <tr><td><code>screen/</code></td><td>Interned cell grid, region ops, patch diffing</td><td>Frames are values; <code>Frame</code> in, <code>Patch[]</code> out; no string diffing.</td></tr>
+            <tr><td><code>frame/</code></td><td>Frame model, DOM-to-screen paint, ANSI serialization, diagnostics</td><td><code>paint</code> is pure (no React, no serialization, no DOM mutation); <code>FrameDiagnostics</code> is data.</td></tr>
+            <tr><td><code>input/</code></td><td>Key, mouse, paste and response parsers; dispatcher, focus, hit-test, selection</td><td>Streaming decoding across chunk boundaries; dispatch consumes painted rects.</td></tr>
+            <tr><td><code>components/</code></td><td>Box, Text, ScrollBox, Button, Link, App, contexts, error overlay</td><td>Not started. React function components; colors resolved here.</td></tr>
+            <tr><td><code>hooks/</code></td><td>useInput, useApp, useSelection and other React hooks</td><td>Not started.</td></tr>
+            <tr><td><code>session.ts</code></td><td><code>render</code> / <code>createRoot</code>, instances, streams, lifecycle</td><td>Not started. The only stateful boundary; explicit listener cleanup on every path.</td></tr>
+            <tr><td><code>src/index.ts</code></td><td>Public API surface</td><td>Currently <code>export {}</code>; no public API and no npm release yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="invariants">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Invariants</p>
+        <h2>Rules that hold at the boundaries</h2>
+      </div>
+      <ul class="invariants">
+        <li><strong>One runtime.</strong> <code>react</code>, <code>react-reconciler</code> and its transitive <code>scheduler</code> are peer dependencies. Everything else — parsing, measurement, layout, screen, frame, input — is in this repository.</li>
+        <li><strong>The terminal is the only output.</strong> glyph writes bytes to a stream and reads bytes from a stream. It never inspects the caller's process, environment or framework, imports no host internals, and uses no process-global state.</li>
+        <li><strong>Immutability at the boundaries.</strong> Parsing, measurement, layout, diffing and serialization are pure or locally stateful. Frames are values; side effects live only in <code>session</code>.</li>
+        <li><strong>No cycles, no back channels.</strong> Shared terminology lives in the layer that owns the concept. Cross-layer imports go through a layer's <code>index.ts</code> only, and only downward.</li>
+        <li><strong>Tested by evidence.</strong> ANSI in → frames out. Golden fixtures in <code>test/golden/</code> hold byte-level input and expected output in separate human-readable files; there is no auto-update flag. Behavior is also covered by <code>node:test</code> unit tests.</li>
+        <li><strong>Enforced mechanically.</strong> <code>npm run lint</code> runs a dependency-free contract linter (<code>scripts/lint.mjs</code>) that checks banned type escapes, module-level <code>let</code>, empty <code>catch</code>, file naming, React/Node/timer confinement and layer import order. Strict TypeScript settings add <code>noUnusedLocals</code>, <code>noUnusedParameters</code> and <code>allowUnreachableCode: false</code>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="clean-room">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Clean-room approach</p>
+        <h2>Owned from the first line</h2>
+        <p>glyph is written from scratch for independence and control: a terminal quirk is fixed in this repository, not worked around in a chain of transitive packages.</p>
+      </div>
+      <ul class="invariants">
+        <li><strong>Reference material is evidence, not a template.</strong> The prior reference implementation is read to name behavior as invariants; no specific code is copied, no host <code>src/*</code> imports are carried over, and no compiled output or product-specific constants are checked in.</li>
+        <li><strong>Unicode provenance is reproducible.</strong> Unicode 18.0.0 is the recorded version. <code>scripts/generate-unicode.mjs</code> is the only script allowed to fetch remote UCD files and writes a single generated table under <code>src/text/</code> that changes only by a manual, reviewed commit. No runtime code fetches anything.</li>
+        <li><strong>Supply chain is an allowlist.</strong> Nine exact-pinned dev packages, registry-only, sha512 integrity-hashed, with no install scripts. <code>npm run audit:deps</code> fails if the lockfile graph deviates.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="bidi">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Bidi conformance</p>
+        <h2>Full UAX #9, Unicode 18.0.0</h2>
+        <p>The text layer implements UAX #9 through L2 with mirroring reported as data, and passes 100% of the Unicode 18.0.0 BidiCharacterTest and BidiTest suites.</p>
+      </div>
+      <ul class="invariants">
+        <li>Wrapping lays out in logical order; <code>frame/paint.ts</code> applies bidi reordering per painted line.</li>
+        <li>Paint drops X9-removed clusters — explicit formatting controls and standalone BN characters — so zero-width bidi controls do not reach the painted output.</li>
+        <li>Bracket pairing and mirroring are exercised through <code>reorderBidi</code>, which has the code points available.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="decisions">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Decisions D1–D8</p>
+        <h2>Resolved design choices</h2>
+        <p>Summary of <a href="https://github.com/argon-oss/glyph/blob/main/docs/decisions.md">docs/decisions.md</a>. Changing a decision edits that file and its binding outcome in AGENTS.md together.</p>
+      </div>
+      <ul class="decisions">
+        <li><strong>D1 — React runtime peer set.</strong><p><code>react</code> and <code>react-reconciler</code> (with transitive <code>scheduler</code>) are the peer runtime; reimplementing React is not independence.</p></li>
+        <li><strong>D2 — Unicode data provenance.</strong><p>Unicode 18.0.0 generated table, reviewed manual regeneration, no runtime network access.</p></li>
+        <li><strong>D3 — Suspense and transitions.</strong><p>Synchronous host config with real immediate-admission semantics, tested through rendered frames — never stubbed.</p></li>
+        <li><strong>D4 — Runtime floor.</strong><p>Node &gt;= 22, ES2023 target, <code>node:test</code> with Node's built-in type stripping.</p></li>
+        <li><strong>D5 — CI and branch protection.</strong><p>Required <code>ci</code> check and review on <code>main</code>; Dependabot disabled in favor of the reviewed allowlist.</p></li>
+        <li><strong>D6 — Error and diagnostic model.</strong><p><code>GlyphError</code> and an in-repo stack parser for <code>ErrorOverview</code>; typed <code>FrameDiagnostics</code> data for <code>onFrame</code>.</p></li>
+        <li><strong>D7 — Golden fixture policy.</strong><p>Small expectations inline; full frames and byte streams in human-readable files under <code>test/golden/</code>, edited only by humans.</p></li>
+        <li><strong>D8 — Contract linting without a toolchain dependency.</strong><p><code>scripts/lint.mjs</code> enforces the mechanical contract; a standalone linter is planned as a separate Argon OSS repository.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="repo-layout">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Repository layout</p>
+        <h2>Where everything lives</h2>
+      </div>
+<pre class="code"><code>src/
+  termio/     ANSI/VT parser and terminal style values
+  text/       grapheme-aware measurement, wrapping, bidi, tab stops, SGR emission, Unicode tables
+  layout/     flex layout engine
+  dom/        element tree, attributes, styles, dirty propagation
+  renderer/   React host config on react-reconciler
+  screen/     interned cell grid, region ops, patch diffing
+  frame/      frame model, paint, clear decisions, ANSI serialization, diagnostics
+  input/      key/mouse/paste/response parsers, dispatcher, focus, hit-test, selection
+  components/ React components (not started)
+  hooks/      React hooks (not started)
+  session.ts  the single stateful boundary (not started)
+  index.ts    public API surface (export {})
+scripts/      audit-deps.mjs, lint.mjs (dependency-free), generate-unicode.mjs
+test/         mirrors src/; test/golden holds byte fixtures
+docs/         architectural decisions and agent briefs
+site/         this static landing site, published to argon-oss.github.io/glyph</code></pre>
+      <a class="more" href="./index.html">← Back to glyph landing</a> ·
+      <a href="./roadmap.html">Status &amp; roadmap →</a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>© 2026 Argon OSS</span>
+    <div class="footer-links">
+      <a href="https://github.com/argon-oss">GitHub org</a>
+      <a href="https://github.com/argon-oss/glyph/discussions">Discussions</a>
+      <a href="./LICENSE">License</a>
+      <a href="./index.html">Home</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

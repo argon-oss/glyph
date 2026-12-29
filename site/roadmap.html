@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status &amp; roadmap — glyph | Argon OSS</title>
+<meta name="description" content="Current implementation status and next slices for glyph: 816 tests green on main, engine layers built and reviewed, React-facing components, hooks, session and public API still ahead.">
+<link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png">
+<link rel="stylesheet" href="./site.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Status &amp; roadmap — glyph | Argon OSS">
+<meta property="og:description" content="What is built and reviewed in glyph, what comes next, and how the project verifies every slice.">
+<meta property="og:image" content="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png">
+<meta property="og:url" content="https://argon-oss.github.io/glyph/roadmap.html">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <nav class="nav" aria-label="Main navigation">
+      <a class="brand" href="./index.html">
+        <img src="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png" alt="Argon OSS" width="34" height="34">
+        <span><span class="brand-name">argon-oss</span> <span class="brand-sub">/ glyph</span></span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="./index.html#features">Features</a></li>
+        <li><a href="./architecture.html">Architecture</a></li>
+        <li><a href="./roadmap.html" aria-current="page">Status</a></li>
+        <li><a href="./index.html#ecosystem">Ecosystem</a></li>
+        <li><a href="https://github.com/argon-oss/glyph">GitHub</a></li>
+      </ul>
+      <a class="btn btn-primary btn-sm" href="https://github.com/argon-oss/glyph#readme">Read the docs</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="page-head">
+    <div class="wrap">
+      <p class="eyebrow">Status / roadmap</p>
+      <h1>Honest progress, bottom-up</h1>
+      <p class="lead">glyph is in progress and pre-release. The engine layers are built and reviewed; the React-facing API is the remaining work. Nothing is published to npm yet, and <code>src/index.ts</code> is still <code>export {}</code>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="current">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Current state</p>
+        <h2>Green on main</h2>
+        <p>Verification on <code>main</code>: 816 tests, typecheck, lint and build are green. CI is required on <code>main</code> before merge.</p>
+      </div>
+      <div class="strip">
+        <div class="strip-item"><strong>816 tests</strong><span>Unit tests plus golden fixtures via <code>node:test</code>.</span></div>
+        <div class="strip-item"><strong>2 frame fixtures</strong><span>Byte-level specifications in <code>test/golden/</code>.</span></div>
+        <div class="strip-item"><strong>Four checks green</strong><span><code>npm test</code>, <code>typecheck</code>, <code>lint</code>, <code>build</code>.</span></div>
+        <div class="strip-item"><strong>Node 22+</strong><span>ES2023 target, built-in type stripping, no build step for tests.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="plan">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Two columns</p>
+        <h2>Built &amp; reviewed / next</h2>
+        <p>Slices land bottom-up, each with tests before the next begins.</p>
+      </div>
+      <div class="grid-2 status-grid">
+        <div class="status-col">
+          <h3>Built &amp; reviewed</h3>
+          <ul class="check-list done">
+            <li><strong>termio</strong> — streaming ANSI/VT parser and style values</li>
+            <li><strong>text</strong> — grapheme-aware measurement, wrapping, SGR emission, tab stops and full UAX #9 bidi (Unicode 18.0.0, 100% BidiCharacterTest + BidiTest)</li>
+            <li><strong>layout</strong> — own flex engine, no Yoga</li>
+            <li><strong>dom</strong> — element tree, attributes, styles and dirty propagation</li>
+            <li><strong>renderer</strong> — React host config with synchronous transition/Suspense semantics</li>
+            <li><strong>screen</strong> — interned cell grid and patch diffs</li>
+            <li><strong>frame</strong> — model, planning, serialization, diagnostics and DOM-to-screen <code>paint</code>; two golden fixtures</li>
+            <li><strong>input</strong> — key/mouse/paste/response parsers, dispatcher, focus, hit-test and selection</li>
+          </ul>
+        </div>
+        <div class="status-col next">
+          <h3>Next</h3>
+          <ul class="check-list todo">
+            <li><strong>Event handler props</strong> on the element tree</li>
+            <li><strong>components/</strong> — Box, Text, ScrollBox, Button, Link, App contexts and ErrorOverview</li>
+            <li><strong>hooks/</strong> — useInput, useApp, useSelection and the rest of the target hook surface</li>
+            <li><strong>session.ts</strong> — streams, lifecycle, error boundary and cancellation paths</li>
+            <li><strong>Public <code>src/index.ts</code></strong> — still <code>export {}</code>; no public API until this lands</li>
+            <li><strong>npm release</strong> — not published</li>
+          </ul>
+        </div>
+      </div>
+      <p class="status-note">The TSX sample on the <a href="./index.html#api">landing page</a> and the API section of the <a href="https://github.com/argon-oss/glyph#api-surface-target">README</a> describe the target surface, not code that exists today.</p>
+    </div>
+  </section>
+
+  <section class="section" id="commands">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Verification</p>
+        <h2>Every slice is checked the same way</h2>
+      </div>
+<pre class="code"><code>npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free graph
+npm test             # unit + golden tests
+npm run typecheck    # strict TypeScript, no suppression comments
+npm run lint         # dependency-free contract linter (scripts/lint.mjs)
+npm run build        # tsc -p tsconfig.build.json
+npm run generate:unicode   # manual, reviewed regeneration of src/text/unicode-data.ts</code></pre>
+      <p class="subtle code-note">CI also runs <code>npm ci --ignore-scripts</code>, <code>npm audit --omit=optional</code> and <code>npm pack --dry-run</code> on every push and pull request.</p>
+      <a class="more" href="./architecture.html">Layer chain and invariants →</a> ·
+      <a href="./index.html">← Back to glyph landing</a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>© 2026 Argon OSS</span>
+    <div class="footer-links">
+      <a href="https://github.com/argon-oss">GitHub org</a>
+      <a href="https://github.com/argon-oss/glyph/discussions">Discussions</a>
+      <a href="./LICENSE">License</a>
+      <a href="./index.html">Home</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
