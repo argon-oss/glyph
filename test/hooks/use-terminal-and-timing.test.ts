@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createElement} from 'react'
 import type {ReactElement} from 'react'
-import {Box, Text} from '../../src/components/index.ts'
+import {Box, Text, type TabStatus} from '../../src/components/index.ts'
 import {
   useAnimationFrame,
   useDeclaredCursor,
@@ -153,18 +153,24 @@ test('useAnimationFrame requests one frame at a time and cancels the pending fra
   assert.deepEqual(stamps, [16, 32])
 })
 
-test('useTabStatus sets the status on change and clears it on unmount', () => {
+test('useTabStatus sets the status on change, distinguishes {} from null and clears on unmount', () => {
   const app = createFakeApp()
-  function App(props: {readonly status: {indicator: string; status: string} | null}): ReactElement {
-    useTabStatus(props.status as never)
+  function App(props: {readonly status: TabStatus | null}): ReactElement {
+    useTabStatus(props.status)
     return createElement(Box)
   }
-  const m = render(app, createElement(App, {status: {indicator: 'blue', status: 'working'}}))
-  assert.deepEqual(app.tabStatusCalls, [{indicator: 'blue', status: 'working'}])
+  const m = render(app, createElement(App, {status: {indicator: {type: 'named', name: 'blue'}, status: 'working'}}))
+  assert.deepEqual(app.tabStatusCalls, [{indicator: {type: 'named', name: 'blue'}, status: 'working'}])
   m.rerender(app.wrap(createElement(App, {status: null})))
-  assert.deepEqual(app.tabStatusCalls, [{indicator: 'blue', status: 'working'}, null])
+  assert.deepEqual(app.tabStatusCalls, [{indicator: {type: 'named', name: 'blue'}, status: 'working'}, null])
+  // `{}` (every field unchanged) and `null` (cleared) are distinct values:
+  // each transition must update the claim and publish the new value.
+  m.rerender(app.wrap(createElement(App, {status: {}})))
+  assert.deepEqual(app.tabStatusCalls, [{indicator: {type: 'named', name: 'blue'}, status: 'working'}, null, {}])
+  m.rerender(app.wrap(createElement(App, {status: null})))
+  assert.deepEqual(app.tabStatusCalls, [{indicator: {type: 'named', name: 'blue'}, status: 'working'}, null, {}, null])
   m.unmount()
-  assert.equal(app.tabStatusCalls[app.tabStatusCalls.length - 1], null)
+  assert.deepEqual(app.tabStatusCalls, [{indicator: {type: 'named', name: 'blue'}, status: 'working'}, null, {}, null])
 })
 
 test('useSearchHighlight sets the query, returns the session match count and clears on unmount', () => {
