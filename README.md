@@ -117,7 +117,7 @@ src/
   session.ts  the single stateful boundary: streams, raw mode, input dispatch, frame loop, terminal state, error boundary
   index.ts    public API surface (the only package entry)
 examples/     runnable demo apps (todo.ts, agent.ts)
-scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), generate-unicode.mjs
+scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), lint-parity.mjs (spinel parity check), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
 docs/         architectural decisions and agent briefs
 ```
@@ -133,12 +133,12 @@ npm install
 npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free graph
 npm test             # unit + golden tests
 npm run typecheck
-npm run lint         # contract linter (scripts/lint.mjs, no dependencies)
+npm run lint         # contract linter (scripts/lint.mjs + spinel parity check, no dependencies)
 npm run build              # emits dist/*.js plus dist/*.d.ts declarations (exports.types)
 npm run generate:unicode   # regenerate src/text/unicode-data.ts (manual, reviewed)
 ```
 
-Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes. The static contract checks are split between the type checker (`tsconfig.json` enables `noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`) and `npm run lint` (see [AGENTS.md](./AGENTS.md) and `docs/decisions.md` D8).
+Golden fixtures in `test/golden/` are the behavioral specification: input actions/bytes → expected output patches/bytes. The static contract checks are split between the type checker (`tsconfig.json` enables `noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`) and `npm run lint` (see [AGENTS.md](./AGENTS.md) and `docs/decisions.md` D8). The lint rules are maintained in `argon-oss/spinel` and `spinel.config.json` is the authoritative configuration; until spinel is published to npm, `scripts/lint.mjs` runs in CI and `scripts/lint-parity.mjs` verifies parity against a sibling `../spinel` checkout when present.
 
 ## Differences from ink
 
