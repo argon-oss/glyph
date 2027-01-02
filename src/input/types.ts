@@ -67,6 +67,8 @@ export type InputEvent = KeyEvent | MouseEvent | PasteEvent | {readonly type: 'r
 
 /** Streaming input decoder: bytes/strings in, normalized events out; state survives chunk boundaries. */
 export interface InputParser {
+  /** True while the parser holds an incomplete sequence, an open paste, or an incomplete UTF-8 tail; false after complete input, flush, and reset. */
+  readonly pending: boolean
   feed(input: string | Uint8Array): InputEvent[]
   /** Flush a pending partial sequence at the end of input. */
   flush(): InputEvent[]
