@@ -3,10 +3,13 @@
  *
  * Invariant: every Box prop maps to exactly one host prop bucket — layout
  * props to `style.layout`, border and background props to their DOM style
- * fields, focus props (`tabIndex`, `autoFocus`) to host attributes and the
- * input handlers to host handler props. Any other prop is rejected.
+ * fields, focus props (`tabIndex`, `autoFocus`) to host attributes, the
+ * input handlers to host handler props, and `ref` (React 19 ref-as-prop) to
+ * the host element so it reaches the box's `DOMElement`. Any other prop is
+ * rejected.
  */
-import type {ReactElement, ReactNode} from 'react'
+import type {ReactElement, ReactNode, Ref} from 'react'
+import type {DOMElement} from '../dom/index.ts'
 import type {LayoutStyle} from '../layout/index.ts'
 import {host} from './host.ts'
 import {
@@ -27,12 +30,15 @@ export type BoxProps = BorderProps &
     children?: ReactNode
     tabIndex?: number
     autoFocus?: boolean
+    /** React 19 ref-as-prop: receives this box's `DOMElement` (the host instance). */
+    ref?: Ref<DOMElement>
   } & InputHandlers
 
 export const BOX_PROP_NAMES: ReadonlySet<string> = new Set([
   'children',
   'tabIndex',
   'autoFocus',
+  'ref',
   ...LAYOUT_PROP_NAMES,
   ...BORDER_PROP_NAMES,
   ...HANDLER_PROP_NAMES,
@@ -45,6 +51,7 @@ function boxHostProps(props: BoxProps): Record<string, unknown> {
     ...(style === undefined ? {} : {style}),
     ...(props.tabIndex === undefined ? {} : {tabIndex: props.tabIndex}),
     ...(props.autoFocus === undefined ? {} : {autoFocus: props.autoFocus}),
+    ...(props.ref === undefined ? {} : {ref: props.ref}),
     ...handlers,
   }
 }

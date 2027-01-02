@@ -15,7 +15,8 @@
  * `preventDefault()`.
  */
 import {Children, useState} from 'react'
-import type {ReactElement, ReactNode} from 'react'
+import type {ReactElement, ReactNode, Ref} from 'react'
+import type {DOMElement} from '../dom/index.ts'
 import type {KeyboardEvent} from '../input/index.ts'
 import type {LayoutStyle} from '../layout/index.ts'
 import {BOX_PROP_NAMES} from './box.ts'
@@ -38,6 +39,8 @@ export type ScrollBoxProps = Omit<BorderProps & LayoutStyle, 'height'> & {
   /** Defaults to 0; pass -1 or another value to change focus order. */
   tabIndex?: number
   autoFocus?: boolean
+  /** React 19 ref-as-prop: receives this box's `DOMElement` (the host instance). */
+  ref?: Ref<DOMElement>
 } & InputHandlers
 
 const SCROLLBOX_PROP_NAMES: ReadonlySet<string> = new Set([
@@ -98,6 +101,7 @@ export function ScrollBox(props: ScrollBoxProps): ReactElement {
       ...(style === undefined ? {} : {style}),
       tabIndex: props.tabIndex ?? 0,
       ...(props.autoFocus === undefined ? {} : {autoFocus: props.autoFocus}),
+      ...(props.ref === undefined ? {} : {ref: props.ref}),
       ...handlerPropsOf(props),
       onKeyDown,
     },

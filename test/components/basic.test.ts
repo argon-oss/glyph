@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createElement} from 'react'
-import {Box, Link, Newline, Spacer, Text} from '../../src/components/index.ts'
+import {createElement, createRef} from 'react'
+import {Box, Link, Newline, ScrollBox, Spacer, Text} from '../../src/components/index.ts'
+import type {DOMElement} from '../../src/dom/index.ts'
 import {LayoutEdge} from '../../src/layout/index.ts'
 import type {ClickEvent} from '../../src/input/index.ts'
 import {invalid, mount} from '../helpers/components.ts'
@@ -82,6 +83,31 @@ test('Box forwards tabIndex, autoFocus and handlers', () => {
   assert.equal(box.attributes.autoFocus, true)
   assert.equal(box.attributes.handlers?.onClick, onClick)
   assert.deepEqual(box.style, {})
+})
+
+test('Box forwards a ref-as-prop to its DOMElement and clears it on unmount', () => {
+  const ref = createRef<DOMElement>()
+  const m = mount(createElement(Box, {ref, width: 6, height: 2}, createElement(Text, null, 'hi')))
+  assert.equal(ref.current, m.find('glyph-box'))
+  assert.equal(ref.current?.nodeName, 'glyph-box')
+  m.unmount()
+  assert.equal(ref.current, null)
+})
+
+test('Box forwards a callback ref to its DOMElement', () => {
+  const seen: (DOMElement | null)[] = []
+  const m = mount(createElement(Box, {ref: (element: DOMElement | null) => { seen.push(element) }}, createElement(Text, null, 'hi')))
+  assert.equal(seen[seen.length - 1], m.find('glyph-box'))
+  m.unmount()
+  assert.equal(seen[seen.length - 1], null)
+})
+
+test('ScrollBox forwards a ref-as-prop to its DOMElement', () => {
+  const ref = createRef<DOMElement>()
+  const m = mount(createElement(ScrollBox, {ref, height: 2}, createElement(Text, null, 'row')))
+  assert.equal(ref.current, m.find('glyph-box'))
+  m.unmount()
+  assert.equal(ref.current, null)
 })
 
 test('Box rejects unknown props, unknown color names and unknown border sides', () => {

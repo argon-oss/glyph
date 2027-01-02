@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Component, createElement, useContext, useEffect, useState} from 'react'
+import {Component, createElement, useContext, useEffect, useRef, useState} from 'react'
+import type {DOMElement} from '../../src/dom/index.ts'
 import type {ReactElement, ReactNode} from 'react'
 import {
   AlternateScreen,
@@ -719,6 +720,23 @@ test('a title cleared to null mid-mount writes the reset once and unmount writes
   assert.ok(tty.stdout.take().startsWith('\u001b]2;\u001b\\'))
   instance.unmount()
   assert.equal(tty.stdout.take(), SHOW)
+})
+
+test('a Box ref-as-prop receives the DOMElement through the session and clears on unmount', () => {
+  const tty = setup()
+  const seen: {current: DOMElement | null}[] = []
+  function App(): ReactElement {
+    const ref = useRef<DOMElement | null>(null)
+    seen.push(ref)
+    return createElement(Box, {ref, width: 4, height: 2}, createElement(Text, null, 'hi'))
+  }
+  const instance = render(createElement(App), tty)
+  const ref = seen[0]
+  assert.ok(ref !== undefined)
+  assert.equal(ref.current?.nodeName, 'glyph-box')
+  assert.match(tty.stdout.bytes(), /hi/)
+  instance.unmount()
+  assert.equal(ref.current, null)
 })
 
 test('GlyphError is part of the public surface', () => {
