@@ -123,6 +123,7 @@ export const HANDLER_NAMES = [
   'onPasteCapture',
   'onMouseEnter',
   'onMouseLeave',
+  'onWheel',
 ] as const
 
 export type HandlerName = (typeof HANDLER_NAMES)[number]

@@ -23,7 +23,9 @@ export {
   FocusEvent,
   InputPasteEvent,
   KeyboardEvent,
+  WheelEvent,
   type EventPhase,
+  type WheelDirection,
 } from './event-types.ts'
 export {defaultHandlerLookup} from './handlers.ts'
 export type {HandlerLookup, InputHandlers} from './handlers.ts'

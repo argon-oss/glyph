@@ -113,6 +113,40 @@ export class KeyboardEvent extends DispatchEvent<'keydown'> {
   }
 }
 
+export type WheelDirection = 'up' | 'down' | 'left' | 'right'
+
+const WHEEL_DELTAS: Readonly<Record<WheelDirection, number>> = {
+  up: -3,
+  down: 3,
+  left: -3,
+  right: 3,
+}
+
+/**
+ * A wheel tick over the hit-tested element. `col`/`row` are painted-screen
+ * coordinates; `localCol`/`localRow` are relative to the rect of the node
+ * currently handling the event, so they change as the event bubbles.
+ * `delta` is the conventional row count (one wheel tick has one-line deltas).
+ */
+export class WheelEvent extends DispatchEvent<'wheel'> {
+  readonly wheel: WheelDirection
+  readonly col: number
+  readonly row: number
+  localCol: number
+  localRow: number
+  readonly delta: number
+
+  constructor(wheel: WheelDirection, col: number, row: number, target: DOMElement) {
+    super('wheel', target)
+    this.wheel = wheel
+    this.col = col
+    this.row = row
+    this.localCol = col
+    this.localRow = row
+    this.delta = WHEEL_DELTAS[wheel]
+  }
+}
+
 /** Focus transfer event: `blur` on the previous element, `focus` on the new one. */
 export class FocusEvent extends DispatchEvent<'focus' | 'blur'> {
   readonly relatedTarget: DOMElement | null

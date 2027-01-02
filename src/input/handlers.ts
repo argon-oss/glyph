@@ -10,7 +10,7 @@
  */
 import {HANDLER_NAMES} from '../dom/index.ts'
 import type {DOMElement} from '../dom/index.ts'
-import type {ClickEvent, FocusEvent, InputPasteEvent, KeyboardEvent} from './event-types.ts'
+import type {ClickEvent, FocusEvent, InputPasteEvent, KeyboardEvent, WheelEvent} from './event-types.ts'
 
 export type InputHandlers = {
   onClick?: (event: ClickEvent) => void
@@ -24,6 +24,7 @@ export type InputHandlers = {
   onPasteCapture?: (event: InputPasteEvent) => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
+  onWheel?: (event: WheelEvent) => void
 }
 
 export type HandlerLookup = (element: DOMElement) => InputHandlers | undefined

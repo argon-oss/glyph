@@ -14,6 +14,8 @@ import {
   type KeyModifiers,
   type MouseEvent,
   type PasteEvent,
+  type WheelDirection,
+  type WheelEvent,
 } from '../../src/input/index.ts'
 import {box, rect, rects, root, tabbable} from './fixtures.ts'
 
@@ -34,8 +36,8 @@ function mouse(kind: MouseEvent['kind'], button: MouseEvent['button'], x: number
   return {type: 'mouse', kind, button, wheel: null, x, y, modifiers: NONE}
 }
 
-function wheel(x: number, y: number): MouseEvent {
-  return {type: 'mouse', kind: 'wheel', button: 'none', wheel: 'up', x, y, modifiers: NONE}
+function wheel(x: number, y: number, direction: WheelDirection = 'up'): MouseEvent {
+  return {type: 'mouse', kind: 'wheel', button: 'none', wheel: direction, x, y, modifiers: NONE}
 }
 
 function paste(text: string): PasteEvent {
@@ -493,7 +495,7 @@ test('dispatcher: a press outside every painted rect clears an existing selectio
   assert.equal(dispatcher.selection.isDragging, false)
 })
 
-test('dispatcher: mouse press/release with other buttons and wheel are ignored', () => {
+test('dispatcher: mouse press/release with other buttons are ignored', () => {
   const app = tabbable(box(), 0)
   const tree = root(app)
   let clicks = 0
@@ -505,7 +507,8 @@ test('dispatcher: mouse press/release with other buttons and wheel are ignored',
     assert.equal(dispatcher.handle(mouse('press', button, 1, 1)).status, 'ignored')
     assert.equal(dispatcher.handle(mouse('release', button, 1, 1)).status, 'ignored')
   }
-  assert.equal(dispatcher.handle(wheel(1, 1)).status, 'ignored')
+  // A wheel over a hit element with no onWheel handler is dispatched, unhandled.
+  assert.deepEqual(dispatcher.handle(wheel(1, 1)), {status: 'dispatched', handled: false, defaultPrevented: false})
   // A right press does not arm a click for the following left release.
   dispatcher.handle(mouse('press', 'right', 1, 1))
   dispatcher.handle(mouse('release', 'left', 1, 1))
@@ -515,6 +518,63 @@ test('dispatcher: mouse press/release with other buttons and wheel are ignored',
   // Non-left press/release do not arm selections either.
   dispatcher.handle(mouse('press', 'right', 1, 1))
   assert.equal(dispatcher.selection.isDragging, false)
+})
+
+test('dispatcher: wheel bubbles from the hit element with per-node local coords and changes neither focus nor selection', () => {
+  const child = tabbable(box(), 0)
+  const app = root(child)
+  const log: string[] = []
+  const seen: WheelEvent[] = []
+  const map = new Map<DOMElement, InputHandlers>([
+    [child, {onWheel: (event: WheelEvent) => { seen.push(event); log.push(`child:${event.wheel}:${event.col},${event.row}:${event.localCol},${event.localRow}:${event.delta}`) }}],
+    [app, {onWheel: (event: WheelEvent) => log.push(`root:${event.localCol},${event.localRow}`)}],
+  ])
+  const dispatcher = createDispatcher(app, {
+    rects: rects([app, rect(0, 0, 30, 10)], [child, rect(5, 2, 8, 4)]),
+    handlers: handlersOf(map),
+  })
+  const result = dispatcher.handle(wheel(7, 3, 'down'))
+  assert.deepEqual(result, {status: 'dispatched', handled: true, defaultPrevented: false})
+  assert.deepEqual(log, ['child:down:7,3:2,1:3', 'root:7,3'])
+  const event = seen[0]
+  assert.ok(event !== undefined)
+  assert.equal(event.type, 'wheel')
+  assert.equal(event.target, child)
+  assert.equal(event.currentTarget, child)
+  assert.equal(event.eventPhase, 'none')
+  assert.equal(dispatcher.focus.activeElement(), null)
+  assert.equal(dispatcher.selection.anchor, null)
+  assert.equal(dispatcher.selection.isDragging, false)
+})
+
+test('dispatcher: wheel deltas are the conventional row counts and preventDefault is reflected', () => {
+  const app = root(box())
+  const child = app.children[0]
+  assert.ok(child !== undefined && child.nodeName !== '#text')
+  const deltas: number[] = []
+  const dispatcher = createDispatcher(app, {
+    rects: rects([app, rect(0, 0, 20, 10)], [child, rect(0, 0, 10, 5)]),
+    handlers: (element) => element === child ? {onWheel: (event: WheelEvent) => { deltas.push(event.delta); event.preventDefault() }} : undefined,
+  })
+  for (const direction of ['up', 'down', 'left', 'right'] as const) {
+    assert.deepEqual(dispatcher.handle(wheel(1, 1, direction)), {status: 'dispatched', handled: true, defaultPrevented: true})
+  }
+  assert.deepEqual(deltas, [-3, 3, -3, 3])
+})
+
+test('dispatcher: wheel outside every painted rect, or with no direction, is ignored', () => {
+  const app = root(box())
+  let calls = 0
+  const dispatcher = createDispatcher(app, {
+    rects: rects([app, rect(0, 0, 10, 5)]),
+    handlers: () => ({onWheel: () => { calls++ }}),
+  })
+  assert.deepEqual(dispatcher.handle(wheel(50, 50)), {status: 'ignored', handled: false, defaultPrevented: false})
+  assert.deepEqual(
+    dispatcher.handle({type: 'mouse', kind: 'wheel', button: 'none', wheel: null, x: 1, y: 1, modifiers: NONE}),
+    {status: 'ignored', handled: false, defaultPrevented: false},
+  )
+  assert.equal(calls, 0)
 })
 
 test('dispatcher: hover move diffs enter/leave over the ancestors with handlers, no bubbling', () => {

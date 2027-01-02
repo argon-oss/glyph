@@ -191,6 +191,22 @@ test('handlers passed as React props reach the DOM and fire through the dispatch
   rootRenderer.unmount()
 })
 
+test('onWheel passed as a React prop reaches the DOM and fires through the default lookup', () => {
+  const log: string[] = []
+  const rootRenderer = createRenderer({onCommit: () => undefined})
+  rootRenderer.render(
+    h('glyph-box', {onWheel: (event: {wheel: string; delta: number}) => log.push(`wheel:${event.wheel}:${event.delta}`), style: {layout: {width: 6, height: 3}}}, h('glyph-text', null, 'x')),
+  )
+  const app = rootRenderer.element
+  const node = app.children[0]
+  assert.ok(node !== undefined && node.nodeName === 'glyph-box')
+  const dispatcher = createDispatcher(app, {rects: rects([app, rect(0, 0, 10, 5)], [node, rect(0, 0, 6, 3)])})
+  const result = dispatcher.handle({type: 'mouse', kind: 'wheel', button: 'none', wheel: 'down', x: 1, y: 1, modifiers: NONE})
+  assert.deepEqual(result, {status: 'dispatched', handled: true, defaultPrevented: false})
+  assert.deepEqual(log, ['wheel:down:3'])
+  rootRenderer.unmount()
+})
+
 test('removing handlers from the DOM stops dispatch through the default lookup', () => {
   const button = tabbable(box(), 0)
   const app = root(button)

@@ -29,7 +29,9 @@
  *   replaced only after every leave/enter callback succeeds, so a throwing
  *   handler leaves the previous hover state and a later move retries.
  * - Terminal responses are not dispatched; they are reported as `'response'`.
- *   Wheel events and non-left mouse buttons are reported as `'ignored'`.
+ *   Non-left mouse buttons are reported as `'ignored'`.
+ * - A wheel event bubbles from the hit-tested element with per-node local
+ *   coordinates, like a click, and changes neither focus nor selection.
  */
 import type {DOMElement} from '../dom/index.ts'
 import type {Rectangle} from '../layout/index.ts'
@@ -37,6 +39,7 @@ import {
   ClickEvent,
   InputPasteEvent,
   KeyboardEvent,
+  WheelEvent,
   type DispatchEvent,
   type FocusEvent,
 } from './event-types.ts'
@@ -244,6 +247,21 @@ export function createDispatcher(root: DOMElement, options?: DispatcherOptions):
     return result('dispatched', handled, click.defaultPrevented)
   }
 
+  function dispatchWheel(event: MouseEvent): DispatchResult {
+    if (event.wheel === null) return IGNORED
+    const target = hitTest(root, rects, event.x, event.y)
+    if (target === null) return IGNORED
+    const wheelEvent = new WheelEvent(event.wheel, event.x, event.y, target)
+    const prepare = (node: DOMElement): void => {
+      const bounds = rects.get(node)
+      if (bounds === undefined) return
+      wheelEvent.localCol = event.x - bounds.x
+      wheelEvent.localRow = event.y - bounds.y
+    }
+    const handled = propagate(target, wheelEvent, () => undefined, h => h.onWheel, lookup, prepare)
+    return result('dispatched', handled, wheelEvent.defaultPrevented)
+  }
+
   function updateHover(col: number, row: number): void {
     // Ancestor chain from the hit node upward, deepest first, filtered to
     // the nodes that carry an enter or leave handler.
@@ -307,7 +325,7 @@ export function createDispatcher(root: DOMElement, options?: DispatcherOptions):
         return IGNORED
       }
       case 'wheel':
-        return IGNORED
+        return dispatchWheel(event)
     }
   }
 
