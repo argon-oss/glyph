@@ -4,7 +4,7 @@ A terminal UI engine for React with a single runtime: `react` and its host-confi
 
 `glyph` renders React trees to terminal screens. It contains its own ANSI/VT parser, grapheme-aware text measurement and wrapping, flex layout, cell-grid screen model, DOM → screen painting, diffing, serialization and input parsers. No `chalk`, no `wrap-ansi`, no `string-width`, no Yoga — the terminal engine is the library. Bidi reordering (UAX#9) is implemented in the text layer and applied by paint, which drops removed formatting and zero-width bidi controls.
 
-> **Status:** implementation in progress. All layers are implemented: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`), `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props), `components` (Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, `GlyphError`, stack-frame parser, session contexts, terminal claims), `hooks` (useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight) and the session (`render`, `createRoot`, `Instance`, `Root`, `Options`) exposed through `src/index.ts`; the components and hooks were reviewed clean (task 0003 closed) and the session layer (task 0004) awaits review. The package is not published to npm yet. The architecture is defined in [AGENTS.md](./AGENTS.md).
+> **Status:** implementation complete and reviewed, pre-release. All layers are implemented: `termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame` (including DOM → screen `paint`), `input` (parsers, dispatcher, focus, hit-test, selection, event-handler props), `components` (Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, `GlyphError`, stack-frame parser, session contexts, terminal claims), `hooks` (useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight) and the session (`render`, `createRoot`, `Instance`, `Root`, `Options`) exposed through `src/index.ts`; the components and hooks were reviewed clean (task 0003 closed) and the session (task 0004) was reviewed clean after two rounds (closed). Two runnable demos ship in `examples/` (`npm run demo`, `npm run demo:agent`). The package is not published to npm yet. The architecture is defined in [AGENTS.md](./AGENTS.md).
 
 ## Why
 
@@ -116,7 +116,7 @@ src/
   hooks/      React hooks over the contexts (input, selection, terminal, timing)
   session.ts  the single stateful boundary: streams, raw mode, input dispatch, frame loop, terminal state, error boundary
   index.ts    public API surface (the only package entry)
-examples/     runnable demo app (todo.ts)
+examples/     runnable demo apps (todo.ts, agent.ts)
 scripts/      audit-deps.mjs, lint.mjs (dependency-free contract linter), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
 docs/         architectural decisions and agent briefs

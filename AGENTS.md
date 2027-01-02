@@ -2,7 +2,7 @@
 
 A terminal UI engine for React, built from first principles. Runtime dependencies are the React runtime: `react` and its host-config reconciler `react-reconciler` (which pulls `scheduler`).
 
-> Status: implementation in progress. All layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`, `input`, `components`, `hooks`) are built and reviewed (task 0003 closed after two review rounds); `session.ts` and the public `src/index.ts` surface are implemented (task 0004) and await review. The architecture sections below are the binding contract; where they say "exported from `src/<layer>/index.ts`" the shipped surface is the actual `index.ts` of that layer.
+> Status: implementation complete and reviewed, pre-release. All layers (`termio`, `text`, `layout`, `dom`, `renderer`, `screen`, `frame`, `input`, `components`, `hooks`) are built and reviewed (task 0003 closed after two review rounds); `session.ts` and the public `src/index.ts` surface are implemented and reviewed (task 0004 closed after two review rounds). Two runnable demos live in `examples/` (`npm run demo`, `npm run demo:agent`). The architecture sections below are the binding contract; where they say "exported from `src/<layer>/index.ts`" the shipped surface is the actual `index.ts` of that layer.
 
 ## Principles
 
@@ -323,7 +323,7 @@ Rewrite bottom-up in vertical slices, each with tests before the next begins:
 5. `screen/` + `frame/` — grid, diff, serializer, DOM → screen paint. **Done.**
 6. `input/` — keys, mouse, dispatcher, focus, selection, hit-test, event-handler props. **Done.**
 7. `components/` + `hooks/` — React components, session contexts, `GlyphError`, stack parser, `ErrorOverview`, hooks. **Done.**
-8. `session.ts` + `index.ts`. **Implemented (task 0004); review pending.**
+8. `session.ts` + `index.ts`. **Done and reviewed (task 0004 closed).**
 9. Port golden expectations from `ink-proprietarnii` (`render-node-to-output`, `log-update`, `screen`) and compare frame-for-frame where behavior is intentionally identical. **Two frame fixtures done (`test/golden/`); session byte-stream fixtures remain.**
 
 The reference implementation in `../ink-proprietarnii/` is read-only during this work. It is a specification of behavior, not source to copy or import.

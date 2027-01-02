@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>glyph — a terminal UI engine for React | Argon OSS</title>
-<meta name="description" content="glyph is an in-progress terminal UI engine for React with its own ANSI/VT parser, grapheme-aware bidi text engine, flex layout, cell-grid screen and input decoders. Zero runtime dependencies beyond React peers.">
+<meta name="description" content="glyph is a pre-release terminal UI engine for React with its own ANSI/VT parser, grapheme-aware bidi text engine, flex layout, cell-grid screen and input decoders. Zero runtime dependencies beyond React peers.">
 <meta name="theme-color" content="#0e1116">
 <link rel="icon" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v3/favicon/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v3/favicon/favicon-32.png">
@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v3/design/argon.css">
 <meta property="og:type" content="website">
 <meta property="og:title" content="glyph — a terminal UI engine for React | Argon OSS">
-<meta property="og:description" content="An in-progress terminal UI engine for React that owns the whole terminal loop: parser, text, layout, screen, frame and input.">
+<meta property="og:description" content="A pre-release terminal UI engine for React that owns the whole terminal loop: parser, text, layout, screen, frame and input.">
 <meta property="og:image" content="https://cdn.jsdelivr.net/gh/argon-oss/argon-cdn@v2/avatar/avatar-dark.png">
 <meta property="og:url" content="https://argon-oss.github.io/glyph/">
 </head>
@@ -60,9 +60,9 @@
       </div>
 
       <div>
-        <div class="terminal" role="img" aria-label="Illustrative terminal mock of the target counter example showing a rounded box with count 0 and key hints">
+        <div class="terminal" role="img" aria-label="Illustrative terminal mock of the counter example showing a rounded box with count 0 and key hints">
           <div class="terminal-bar">
-                        <span>counter.tsx — API preview</span>
+                        <span>counter.tsx — public API</span>
           </div>
 <pre><span class="t-dim">┌──────────────────────────────────┐</span>
 <span class="t-dim">│</span>  <span class="t-cyan">count</span> <span class="t-accent">0</span>                         <span class="t-dim">│</span>
@@ -70,7 +70,7 @@
 <span class="t-dim">│</span>  <span class="t-text">↑ / ↓  change   q  quit</span>         <span class="t-dim">│</span>
 <span class="t-dim">└──────────────────────────────────┘</span></pre>
         </div>
-        <p class="terminal-caption">Illustrative output for the target API below — not a live demo. See <a href="./roadmap.html">status</a>.</p>
+        <p class="terminal-caption">Illustrative output for the public API below — not a screenshot. See <a href="./roadmap.html">status</a> and the runnable demos in the repository.</p>
       </div>
     </div>
   </section>
@@ -111,7 +111,7 @@
         <article class="card">
           <span class="card-num">06 / INPUT</span>
           <h3>Input decoding</h3>
-          <p>Kitty + legacy keys, SGR 1006 mouse, bracketed paste and terminal responses, with a dispatcher, focus order, hit testing and text selection over painted rects.</p>
+          <p>Kitty + legacy keys, SGR 1006 mouse, bracketed paste and terminal responses, with a dispatcher, focus order, hit testing and text selection over painted rects. A lone Escape resolves after a 50 ms pending-input timer.</p>
         </article>
       </div>
     </div>
@@ -121,8 +121,8 @@
     <div class="wrap">
       <div class="section-head">
         <p class="eyebrow">See it</p>
-        <h2>API preview</h2>
-        <p>The target public surface is React components and hooks. This sample is from the README and describes where the API is headed — it does not run yet.</p>
+        <h2>Public API</h2>
+        <p>The React API exported from <code>src/index.ts</code>. Two runnable demos in <code>examples/</code> exercise it: <code>npm run demo</code> (todo list) and <code>npm run demo:agent</code> (mock coding-agent CLI). This sample is from the <a href="https://github.com/argon-oss/glyph#usage">README</a>.</p>
       </div>
       <div class="code-layout">
 <pre class="code"><code><span class="kw">import</span> React, {useState} <span class="kw">from</span> <span class="str">'react'</span>;
@@ -147,9 +147,9 @@
 
 <span class="fn">render</span>(&lt;<span class="fn">Counter</span> /&gt;);</code></pre>
         <aside class="aside-card">
-          <h3>Implemented, not yet released</h3>
-          <p>All layers are built, including <code>session.ts</code> and the public <code>src/index.ts</code> surface. The package is not published to npm yet, and the session layer awaits review.</p>
-          <p>Read the API in the <a href="https://github.com/argon-oss/glyph#api-surface">README</a>, and see the verification state on the <a href="./roadmap.html">status page</a>.</p>
+          <h3>Implemented and reviewed, not yet released</h3>
+          <p>All layers are built and reviewed (tasks 0003 and 0004 closed), including <code>session.ts</code> and the public <code>src/index.ts</code> surface. Two runnable demos ship in <code>examples/</code>: <code>npm run demo</code> and <code>npm run demo:agent</code>. The package is not published to npm yet.</p>
+          <p>Read the <a href="https://github.com/argon-oss/glyph#api-surface">API surface</a> and <a href="https://github.com/argon-oss/glyph#usage">Usage</a> in the README, and see the verification state on the <a href="./roadmap.html">status page</a>.</p>
         </aside>
       </div>
     </div>
@@ -191,7 +191,7 @@
       <div class="section-head">
         <p class="eyebrow">Status / roadmap</p>
         <h2>Honest progress, built bottom-up</h2>
-        <p>Implementation is in progress on <code>main</code>. Every layer is built; components and hooks passed review (task 0003 closed), and the session and public entry point are implemented (task 0004, review pending).</p>
+        <p>Implementation is in progress on <code>main</code>. Every layer is built and reviewed: components and hooks (task 0003 closed) and the session with its public <code>src/index.ts</code> entry point (task 0004 closed). The package is pre-release and not published to npm yet.</p>
       </div>
       <div class="grid-2 status-grid">
         <div class="status-col">
@@ -208,18 +208,19 @@
             <li><strong>hooks</strong> — useInput, useApp, useStdin, useSelection, useHasSelection, useTerminalFocus, useTerminalTitle, useTerminalViewport, useDeclaredCursor, useInterval, useAnimationFrame, useTabStatus, useSearchHighlight</li>
             <li><strong>session</strong> — <code>render</code>, <code>createRoot</code>, streams, raw mode, frame loop, terminal-state encoding and the error boundary</li>
             <li><strong>Public <code>src/index.ts</code></strong> — the public API surface over the layers</li>
+            <li><strong>Runnable demos</strong> — <code>npm run demo</code> (<code>examples/todo.ts</code>) and <code>npm run demo:agent</code> (<code>examples/agent.ts</code>, a mock coding-agent CLI)</li>
           </ul>
         </div>
         <div class="status-col next">
           <h3>Next</h3>
           <ul class="check-list todo">
-            <li><strong>Session review</strong> — task 0004 is implemented and awaits review</li>
+            <li><strong>Pointer hit-test for <code>Link</code> / virtual text</strong> — click and hover on links inside painted text (task 0010)</li>
             <li><strong>Byte-stream golden fixtures</strong> — session output fixtures in <code>test/golden/</code></li>
-            <li><strong>Publishing</strong> — not published to npm</li>
+            <li><strong>npm release</strong> — publishing decision pending; not published to npm</li>
           </ul>
         </div>
       </div>
-      <p class="status-note">Last verified on this tree: 968 tests, typecheck, lint, build and the dependency audit pass (182 files checked by lint, 71 test files, 2 frame fixtures in <code>test/golden/</code>). CI is required on <code>main</code>, and golden fixtures are the behavioral specification.</p>
+      <p class="status-note">Last verified on this tree (2027-01-02): 968 tests, typecheck, lint, build and the dependency audit pass (182 files checked by lint, 71 test files, 2 frame fixtures in <code>test/golden/</code>). CI is required on <code>main</code>, and golden fixtures are the behavioral specification.</p>
       <a class="more" href="./roadmap.html">Full status and development commands →</a>
     </div>
   </section>
@@ -235,7 +236,7 @@
         <article class="card">
           <p class="card-status">In progress / pre-release</p>
           <h3>glyph</h3>
-          <p>Terminal UI engine for React. This project — engine layers built; React-facing API next.</p>
+          <p>Terminal UI engine for React. Every layer built and reviewed; public API exported from <code>src/index.ts</code>, 968 tests and two runnable demos (<code>npm run demo</code>, <code>npm run demo:agent</code>); pre-release, not on npm.</p>
           <div class="tag-row"><span class="tag">TypeScript</span><span class="tag">React</span></div>
         </article>
         <article class="card">

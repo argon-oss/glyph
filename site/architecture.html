@@ -76,10 +76,10 @@
             <tr><td><code>renderer/</code></td><td>React host config on <code>react-reconciler</code></td><td>The only layer importing <code>react-reconciler</code>; synchronous commit semantics for transitions and Suspense.</td></tr>
             <tr><td><code>screen/</code></td><td>Interned cell grid, region ops, patch diffing</td><td>Frames are values; <code>Frame</code> in, <code>Patch[]</code> out; no string diffing.</td></tr>
             <tr><td><code>frame/</code></td><td>Frame model, DOM-to-screen paint, ANSI serialization, diagnostics</td><td><code>paint</code> is pure (no React, no serialization, no DOM mutation); <code>FrameDiagnostics</code> is data.</td></tr>
-            <tr><td><code>input/</code></td><td>Key, mouse, paste and response parsers; dispatcher, focus, hit-test, selection</td><td>Streaming decoding across chunk boundaries; dispatch consumes painted rects.</td></tr>
+            <tr><td><code>input/</code></td><td>Key, mouse, paste and response parsers; dispatcher, focus, hit-test, selection</td><td>Streaming decoding across chunk boundaries; a 50 ms pending-input timer disambiguates a lone Escape; dispatch consumes painted rects.</td></tr>
             <tr><td><code>components/</code></td><td>Box, Text, ScrollBox, Button, Link, Spacer, Newline, AlternateScreen, ErrorOverview, GlyphError, stack parser, contexts, terminal claims</td><td>Built. React function components; colors resolved here; stacked terminal-state claims; no process, node or timers.</td></tr>
             <tr><td><code>hooks/</code></td><td>useInput, useApp, useStdin, useSelection and the rest of the hook surface</td><td>Built. Read the session contexts; timers go through TimingContext.</td></tr>
-            <tr><td><code>session.ts</code></td><td><code>render</code> / <code>createRoot</code>, instances, streams, raw mode, frame loop, terminal state, error boundary</td><td>Built (task 0004, review pending). The only stateful boundary; explicit listener, timer and raw-mode cleanup on every path; React allowed as in the other React-facing layers.</td></tr>
+            <tr><td><code>session.ts</code></td><td><code>render</code> / <code>createRoot</code>, instances, streams, raw mode, frame loop, terminal state, error boundary</td><td>Built and reviewed (task 0004 closed). The only stateful boundary; explicit listener, timer and raw-mode cleanup on every path; React allowed as in the other React-facing layers.</td></tr>
             <tr><td><code>src/index.ts</code></td><td>Public API surface</td><td>Built. Re-exports the components, hooks, session functions and types; not published to npm yet.</td></tr>
           </tbody>
         </table>
@@ -173,6 +173,7 @@
   hooks/      React hooks over the contexts
   session.ts  the single stateful boundary: streams, raw mode, frame loop, terminal state, error boundary
   index.ts    public API surface (the only package entry)
+   examples/   runnable demos against the public API (todo.ts, agent.ts)
 scripts/      audit-deps.mjs, lint.mjs (dependency-free), generate-unicode.mjs
 test/         mirrors src/; test/golden holds byte fixtures
 docs/         architectural decisions and agent briefs
