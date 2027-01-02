@@ -1124,3 +1124,133 @@ test('a throwing stdin.off during dispose still resolves waitUntilExit and attem
   assert.ok(base.stdout.bytes().endsWith(SHOW))
   assert.equal(offCalls, 1)
 })
+
+test('a lone Escape reaches useInput only after the 50 ms disambiguation timeout and paints like any key', (t: test.TestContext) => {
+  t.mock.timers.enable({apis: ['setTimeout', 'setInterval']})
+  const tty = setup()
+  const seen: string[] = []
+  function App(): ReactElement {
+    const [label, setLabel] = useState('before')
+    useInput((_input, key) => {
+      if (key.escape) {
+        seen.push('escape')
+        setLabel('escaped')
+      }
+    })
+    return createElement(Text, null, `key=${label}`)
+  }
+  const instance = render(createElement(App), tty)
+  tty.stdout.take()
+  tty.stdin.emit('\x1b')
+  assert.deepEqual(seen, [])
+  t.mock.timers.tick(49)
+  assert.deepEqual(seen, [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(seen, ['escape'])
+  assert.equal(tty.stdout.take(), `\u001b[1;5Hescap\u001b[1;11Hd${HIDE}`)
+  // The timer fired once: no second Escape and no re-armed timer follows.
+  t.mock.timers.tick(200)
+  assert.deepEqual(seen, ['escape'])
+  instance.unmount()
+})
+
+test('an escape sequence split across chunks within the window stays Up and never surfaces as Escape', (t: test.TestContext) => {
+  t.mock.timers.enable({apis: ['setTimeout', 'setInterval']})
+  const tty = setup()
+  const seen: string[] = []
+  function App(): ReactElement {
+    useInput((input, key) => {
+      seen.push(key.escape ? 'escape' : key.upArrow ? 'up' : input)
+    })
+    return createElement(Text, null, 'x')
+  }
+  const instance = render(createElement(App), tty)
+  tty.stdin.emit('\x1b')
+  t.mock.timers.tick(30)
+  tty.stdin.emit('[A')
+  assert.deepEqual(seen, ['up'])
+  t.mock.timers.tick(100)
+  assert.deepEqual(seen, ['up'])
+  instance.unmount()
+})
+
+test('after the timeout a split escape sequence is Escape followed by literal text', (t: test.TestContext) => {
+  t.mock.timers.enable({apis: ['setTimeout', 'setInterval']})
+  const tty = setup()
+  const seen: string[] = []
+  function App(): ReactElement {
+    useInput((input, key) => {
+      seen.push(key.escape ? 'escape' : key.upArrow ? 'up' : input)
+    })
+    return createElement(Text, null, 'x')
+  }
+  const instance = render(createElement(App), tty)
+  tty.stdin.emit('\x1b')
+  t.mock.timers.tick(50)
+  assert.deepEqual(seen, ['escape'])
+  tty.stdin.emit('[A')
+  assert.deepEqual(seen, ['escape', '[', 'A'])
+  t.mock.timers.tick(100)
+  assert.deepEqual(seen, ['escape', '[', 'A'])
+  instance.unmount()
+})
+
+test('complete events in a chunk dispatch immediately and a trailing lone Escape follows at the timeout', (t: test.TestContext) => {
+  t.mock.timers.enable({apis: ['setTimeout', 'setInterval']})
+  const tty = setup()
+  const seen: string[] = []
+  function App(): ReactElement {
+    useInput((input, key) => {
+      seen.push(key.escape ? 'escape' : key.upArrow ? 'up' : input)
+    })
+    return createElement(Text, null, 'x')
+  }
+  const instance = render(createElement(App), tty)
+  tty.stdin.emit('a\x1b[A\x1b')
+  assert.deepEqual(seen, ['a', 'up'])
+  t.mock.timers.tick(50)
+  assert.deepEqual(seen, ['a', 'up', 'escape'])
+  instance.unmount()
+})
+
+test('unmount while an Escape is pending cancels the timer and no event arrives afterwards', async (t: test.TestContext) => {
+  t.mock.timers.enable({apis: ['setTimeout', 'setInterval']})
+  const tty = setup()
+  const seen: string[] = []
+  function App(): ReactElement {
+    useInput((_input, key) => {
+      if (key.escape) seen.push('escape')
+    })
+    return createElement(Text, null, 'x')
+  }
+  const instance = render(createElement(App), tty)
+  const wait = instance.waitUntilExit()
+  tty.stdin.emit('\x1b')
+  assert.deepEqual(seen, [])
+  instance.unmount()
+  await wait
+  t.mock.timers.tick(100)
+  assert.deepEqual(seen, [])
+  assert.equal(tty.stdin.dataListeners(), 0)
+})
+
+test('Ctrl+C while an Escape is pending exits and the pending Escape never arrives', async (t: test.TestContext) => {
+  t.mock.timers.enable({apis: ['setTimeout', 'setInterval']})
+  const tty = setup()
+  const seen: string[] = []
+  function App(): ReactElement {
+    useInput((_input, key) => {
+      if (key.escape) seen.push('escape')
+    })
+    return createElement(Text, null, 'x')
+  }
+  const instance = render(createElement(App), tty)
+  const wait = instance.waitUntilExit()
+  tty.stdin.emit('\x1b')
+  tty.stdin.emit('\x03')
+  await wait
+  assert.deepEqual(seen, [])
+  t.mock.timers.tick(100)
+  assert.deepEqual(seen, [])
+  assert.equal(tty.stdin.dataListeners(), 0)
+})

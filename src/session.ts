@@ -4,9 +4,9 @@
  * Invariants:
  * - A session owns every external resource it touches: the stdin `data`
  *   listener, the stdout `resize` listener, the reference-counted raw mode,
- *   every timer requested through `TimingContext`, and the patched console
- *   methods. `dispose` removes or restores all of them on every path, and is
- *   idempotent.
+ *   every timer requested through `TimingContext`, the pending-input
+ *   disambiguation timer, and the patched console methods. `dispose` removes
+ *   or restores all of them on every path, and is idempotent.
  * - Frames are produced only after a commit or a terminal-state change. A
  *   plan with no patches emits no bytes and reports no `onFrame`; every
  *   emitted frame writes exactly the serialized plan and then reports its
@@ -85,6 +85,10 @@ const ENTER_ALT_SCREEN = `${ESC}[?1049h`
 const EXIT_ALT_SCREEN = `${ESC}[?1049l`
 const SHOW_CURSOR = `${ESC}[?25h`
 const FRAME_INTERVAL_MS = 16
+// Conventional xterm-style delay for telling a lone Escape from the start of
+// a split escape sequence: long enough for the rest of the sequence to arrive
+// in the next chunk, short enough that a lone Escape still answers promptly.
+const ESCAPE_TIMEOUT_MS = 50
 const RENDER_ERROR_CODE = 'GLYPH_RENDER_ERROR'
 const HIDDEN_CURSOR: Cursor = {x: 0, y: 0, visible: false}
 const DEFAULT_COLUMNS = 80
@@ -459,6 +463,9 @@ function createSession(options: Options): Session {
   let previousFrame: Frame | undefined
   let lastScreen: Screen | undefined
   let restoreConsole: (() => void) | null = null
+  // The one pending-input disambiguation timer; a separate handle from every
+  // TimingContext handle so it never disturbs their numbering.
+  let escapeTimer: ReturnType<typeof setTimeout> | null = null
 
   let resolveExit: () => void = () => undefined
   const exited = new Promise<void>((resolve) => {
@@ -786,6 +793,7 @@ function createSession(options: Options): Session {
   }
 
   function clearTimers(): void {
+    cancelEscapeTimer()
     for (const id of timeouts.values()) clearTimeout(id)
     for (const id of intervals.values()) clearInterval(id)
     for (const id of frames.values()) clearTimeout(id)
@@ -888,9 +896,44 @@ function createSession(options: Options): Session {
     }
   }
 
+  function cancelEscapeTimer(): void {
+    if (escapeTimer === null) return
+    clearTimeout(escapeTimer)
+    escapeTimer = null
+  }
+
+  /**
+   * Arm the single disambiguation timer for input the parser is still holding
+   * (a lone Escape, a split sequence, an open paste, or a split UTF-8 tail).
+   * At the timeout the held input is resolved through the normal dispatch
+   * path, so a lone Escape reaches handlers exactly as other keys do.
+   */
+  function armEscapeTimer(): void {
+    cancelEscapeTimer()
+    if (disposed) return
+    const id = setTimeout(() => {
+      if (escapeTimer === id) escapeTimer = null
+      if (disposed) return
+      // `flush` resolves everything the parser holds, so the parser cannot
+      // still be pending afterwards; never re-arm here or a held fragment
+      // would loop. Routing through `runScheduled` keeps the input-depth and
+      // settle protocol, so the events dispatch in order and paint once.
+      runScheduled(() => {
+        processEvents(parser.flush())
+      })
+    }, ESCAPE_TIMEOUT_MS)
+    escapeTimer = id
+  }
+
   function onData(chunk: string | Uint8Array): void {
     if (disposed) return
+    // New data supersedes any pending disambiguation: the parser keeps its
+    // state, so a sequence split across chunks within the window stays one
+    // sequence and never surfaces as Escape plus literal text.
+    cancelEscapeTimer()
     processEvents(parser.feed(chunk))
+    if (disposed || !parser.pending) return
+    armEscapeTimer()
   }
 
   function onResize(): void {
