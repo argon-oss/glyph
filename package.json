@@ -21,6 +21,7 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"demo": "node examples/todo.ts",
+		"demo:agent": "node examples/agent.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
 		"typecheck": "tsc -p tsconfig.json",
 		"lint": "node scripts/lint.mjs",

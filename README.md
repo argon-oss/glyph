@@ -60,9 +60,13 @@ root.render(<App />);
 root.unmount();
 ```
 
-A complete, runnable example lives in [`examples/todo.ts`](./examples/todo.ts) — a small
-todo list (arrows, space to toggle, `a` to add, `d` to delete, `c` to clear, `q` to quit).
-Run it in a real terminal with `npm run demo` after cloning the repository.
+Two complete, runnable examples live in `examples/`: [`examples/todo.ts`](./examples/todo.ts)
+— a small todo list (arrows, space to toggle, `a` to add with a text draft, `d` to delete,
+`c` to clear done, `q` to quit), run with `npm run demo` — and
+[`examples/agent.ts`](./examples/agent.ts) — a mock coding-agent CLI in the style of Claude
+Code (alternate screen, transcript with scrolling, spinner while a turn runs, `Esc` to cancel
+or clear, `Ctrl+D` to quit), run with `npm run demo:agent`. Both run in a real terminal after
+cloning the repository; the agent example has no model, filesystem or command execution.
 
 ## API surface
 
