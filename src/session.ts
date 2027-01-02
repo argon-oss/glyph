@@ -52,6 +52,7 @@ import {
   type TerminalContextValue,
   type TerminalFocus,
   type TimingContextValue,
+  type BoxMetrics,
 } from './components/index.ts'
 import type {DOMElement} from './dom/index.ts'
 import {createRenderer} from './renderer/index.ts'
@@ -74,7 +75,7 @@ import {
   type InputEvent,
   type TerminalResponse,
 } from './input/index.ts'
-import type {Size} from './layout/index.ts'
+import type {Rectangle, Size} from './layout/index.ts'
 import {getCell, type Screen} from './screen/index.ts'
 import {defaultStyle, stylesEqual, type Color, type NamedColor} from './termio/index.ts'
 
@@ -91,6 +92,7 @@ const FRAME_INTERVAL_MS = 16
 const ESCAPE_TIMEOUT_MS = 50
 const RENDER_ERROR_CODE = 'GLYPH_RENDER_ERROR'
 const HIDDEN_CURSOR: Cursor = {x: 0, y: 0, visible: false}
+const ZERO_METRICS: BoxMetrics = {width: 0, height: 0, left: 0, top: 0}
 const DEFAULT_COLUMNS = 80
 const DEFAULT_ROWS = 24
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const
@@ -198,6 +200,8 @@ type Session = {
   readonly claimTabStatus: (status: TabStatus | null, order: number) => TerminalClaim<TabStatus | null>
   readonly claimSearchHighlight: (query: string | null, order: number) => TerminalClaim<string | null>
   readonly claimAlternateScreen: (active: boolean, order: number) => TerminalClaim<boolean>
+  readonly subscribeMetrics: (listener: () => void) => () => void
+  readonly getMetrics: (element: DOMElement | null) => BoxMetrics
   readonly timing: TimingContextValue
   render(element: ReactNode): void
   unmount(): void
@@ -439,6 +443,9 @@ function createSession(options: Options): Session {
   const alternateScreen = createStore(false)
 
   const inputListeners = new Set<(event: InputEvent) => void>()
+  const metricsListeners = new Set<() => void>()
+  let metricsCache = new Map<DOMElement, BoxMetrics>()
+  let paintedRects: ReadonlyMap<DOMElement, Rectangle> = new Map()
   const timeouts = new Map<number, ReturnType<typeof setTimeout>>()
   const intervals = new Map<number, ReturnType<typeof setInterval>>()
   const frames = new Map<number, ReturnType<typeof setTimeout>>()
@@ -636,9 +643,45 @@ function createSession(options: Options): Session {
     requestSync()
   }
 
+  function getMetrics(element: DOMElement | null): BoxMetrics {
+    if (element === null) return ZERO_METRICS
+    return metricsCache.get(element) ?? ZERO_METRICS
+  }
+
+  /**
+   * Republish painted metrics after a paint: an element whose rect is
+   * unchanged keeps its cached metrics object, listeners are notified only
+   * when some element's metrics actually changed, and a changed publish
+   * requests a sync flush like selection state does.
+   */
+  function publishMetrics(rects: ReadonlyMap<DOMElement, Rectangle>): void {
+    let changed = metricsCache.size !== rects.size
+    const next = new Map<DOMElement, BoxMetrics>()
+    for (const [element, rect] of rects) {
+      const previous = metricsCache.get(element)
+      if (
+        previous !== undefined &&
+        previous.width === rect.width &&
+        previous.height === rect.height &&
+        previous.left === rect.x &&
+        previous.top === rect.y
+      ) {
+        next.set(element, previous)
+      } else {
+        next.set(element, {width: rect.width, height: rect.height, left: rect.x, top: rect.y})
+        changed = true
+      }
+    }
+    metricsCache = next
+    if (!changed) return
+    for (const listener of [...metricsListeners]) listener()
+    requestSync()
+  }
+
   function refreshDerived(): void {
     publishSelectionState()
     refreshSearchMatch()
+    publishMetrics(paintedRects)
   }
 
   function paintOnce(): void {
@@ -650,6 +693,7 @@ function createSession(options: Options): Session {
     const planned = planFrame(previousFrame, {screen: painted.screen, viewport: viewportSize, cursor: painted.cursor})
     const afterPlan = now()
     lastScreen = painted.screen
+    paintedRects = painted.rects
     dispatcher.setRects(painted.rects)
     if (planned.patches.length === 0) {
       refreshDerived()
@@ -856,6 +900,9 @@ function createSession(options: Options): Session {
       }
       tryStep(() => {
         inputListeners.clear()
+      })
+      tryStep(() => {
+        metricsListeners.clear()
       })
       tryStep(() => {
         parser.reset()
@@ -1088,6 +1135,12 @@ function createSession(options: Options): Session {
       listener(focus.get())
     })
   }
+  const subscribeMetrics = (listener: () => void): (() => void) => {
+    metricsListeners.add(listener)
+    return () => {
+      metricsListeners.delete(listener)
+    }
+  }
   const clearSelectionState = (): void => {
     clearSelection(dispatcher.selection)
     publishSelectionState()
@@ -1118,6 +1171,8 @@ function createSession(options: Options): Session {
     claimTabStatus: (value, order) => tabStatusSlot.claim(value, order),
     claimSearchHighlight: (query, order) => searchSlot.claim(query, order),
     claimAlternateScreen: (active, order) => alternateSlot.claim(active, order),
+    subscribeMetrics,
+    getMetrics,
     timing,
     render(element) {
       if (disposed) throw new Error('glyph: cannot render after unmount')
@@ -1216,6 +1271,8 @@ function SessionProvider(props: {readonly session: Session; readonly children?: 
       claimSearchHighlight: session.claimSearchHighlight,
       alternateScreen,
       claimAlternateScreen: session.claimAlternateScreen,
+      subscribeMetrics: session.subscribeMetrics,
+      getMetrics: session.getMetrics,
     }),
     [session, viewport, focus, title, cursor, tabStatus, search, alternateScreen],
   )

@@ -15,6 +15,7 @@ import {
   render,
   useAnimationFrame,
   useApp,
+  useBoxMetrics,
   useDeclaredCursor,
   useHasSelection,
   useInput,
@@ -26,6 +27,7 @@ import {
   useTerminalFocus,
   useTerminalTitle,
   useTerminalViewport,
+  type BoxMetrics,
   type FrameDiagnostics,
   type TimingContextValue,
 } from '../../src/index.ts'
@@ -737,6 +739,47 @@ test('a Box ref-as-prop receives the DOMElement through the session and clears o
   assert.match(tty.stdout.bytes(), /hi/)
   instance.unmount()
   assert.equal(ref.current, null)
+})
+
+test('useBoxMetrics returns the painted rect of a fixed-size Box through the session', () => {
+  const tty = setup(24, 8)
+  let captured: BoxMetrics | null = null
+  let originRef: {current: DOMElement | null} | null = null
+  function App(props: {readonly label: string}): ReactElement {
+    const ref = useRef<DOMElement | null>(null)
+    originRef = ref
+    captured = useBoxMetrics(ref)
+    return createElement(
+      Box,
+      null,
+      createElement(Box, {ref, position: 'absolute', top: 1, left: 3, width: 8, height: 2, borderStyle: 'single'}),
+      createElement(Text, null, props.label),
+    )
+  }
+  const instance = render(createElement(App, {label: 'a'}), tty)
+  assert.deepEqual(captured, {width: 8, height: 2, left: 3, top: 1})
+  const first = captured
+
+  // An unrelated rerender with unchanged rects keeps the same metrics identity.
+  instance.rerender(createElement(App, {label: 'b'}))
+  assert.deepEqual(captured, {width: 8, height: 2, left: 3, top: 1})
+  assert.equal(captured, first)
+
+  // A resize that moves nothing reports no new metrics object either; a real
+  // rect change must publish. Shrinking the box width publishes new metrics.
+  function Sized(props: {readonly width: number}): ReactElement {
+    const ref = useRef<DOMElement | null>(null)
+    originRef = ref
+    captured = useBoxMetrics(ref)
+    return createElement(Box, {ref, position: 'absolute', top: 0, left: 0, width: props.width, height: 1})
+  }
+  instance.rerender(createElement(Sized, {width: 8}))
+  tty.stdout.take()
+  assert.deepEqual(captured, {width: 8, height: 1, left: 0, top: 0})
+  instance.rerender(createElement(Sized, {width: 5}))
+  assert.deepEqual(captured, {width: 5, height: 1, left: 0, top: 0})
+  assert.ok(originRef !== null)
+  instance.unmount()
 })
 
 test('GlyphError is part of the public surface', () => {

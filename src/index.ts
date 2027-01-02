@@ -58,6 +58,7 @@ export {
 export {
   useAnimationFrame,
   useApp,
+  useBoxMetrics,
   useDeclaredCursor,
   useHasSelection,
   useInput,
@@ -70,6 +71,7 @@ export {
   useTerminalTitle,
   useTerminalViewport,
   type AnimationFrameCallback,
+  type BoxMetrics,
   type InputHandler,
   type InputKey,
   type UseInputOptions,

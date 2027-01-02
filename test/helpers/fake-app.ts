@@ -25,7 +25,9 @@ import {
   type TerminalContextValue,
   type TerminalFocus,
   type TimingContextValue,
+  type BoxMetrics,
 } from '../../src/components/index.ts'
+import type {DOMElement} from '../../src/dom/index.ts'
 import type {InputEvent} from '../../src/input/index.ts'
 import type {Size} from '../../src/layout/index.ts'
 import type {Cursor} from '../../src/frame/index.ts'
@@ -149,6 +151,9 @@ export type FakeApp = {
   readonly writes: readonly string[]
   readonly clock: FakeClock
   readonly rawModeStore: Store<boolean>
+  /** Publish painted metrics for an element; listeners fire only on a value change. */
+  readonly setMetrics: (element: DOMElement | null, metrics: BoxMetrics) => void
+  readonly metricsSubscribers: () => number
 }
 
 export type FakeAppOptions = {
@@ -201,6 +206,33 @@ export function createFakeApp(options: FakeAppOptions = {}): FakeApp {
     alternateStore.set(active)
   })
 
+  const ZERO_METRICS: BoxMetrics = {width: 0, height: 0, left: 0, top: 0}
+  const metricsByElement = new Map<DOMElement, BoxMetrics>()
+  const metricsListeners = new Set<() => void>()
+  const getMetrics = (element: DOMElement | null): BoxMetrics =>
+    element === null ? ZERO_METRICS : metricsByElement.get(element) ?? ZERO_METRICS
+  const subscribeMetrics = (listener: () => void): (() => void) => {
+    metricsListeners.add(listener)
+    return () => {
+      metricsListeners.delete(listener)
+    }
+  }
+  const setMetrics = (element: DOMElement | null, metrics: BoxMetrics): void => {
+    const previous = getMetrics(element)
+    if (
+      previous.width === metrics.width &&
+      previous.height === metrics.height &&
+      previous.left === metrics.left &&
+      previous.top === metrics.top
+    ) {
+      return
+    }
+    if (element !== null) {
+      metricsByElement.set(element, {width: metrics.width, height: metrics.height, left: metrics.left, top: metrics.top})
+    }
+    for (const listener of [...metricsListeners]) listener()
+  }
+
   const RequireAppContext = AppContext
   const appValue: AppContextValue = {
     exit: (error) => {
@@ -251,6 +283,8 @@ export function createFakeApp(options: FakeAppOptions = {}): FakeApp {
         claimSearchHighlight: (query, order) => searchSlot.claim(query, order),
         alternateScreen,
         claimAlternateScreen: (active, order) => alternateSlot.claim(active, order),
+        subscribeMetrics,
+        getMetrics,
       }),
       [viewport, focus, title, cursor, tabStatus, search, alternateScreen],
     )
@@ -324,6 +358,8 @@ export function createFakeApp(options: FakeAppOptions = {}): FakeApp {
     },
     clock,
     rawModeStore,
+    setMetrics,
+    metricsSubscribers: () => metricsListeners.size,
   }
 }
 

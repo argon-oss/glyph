@@ -14,6 +14,7 @@ import type {InputEvent} from '../input/index.ts'
 import type {Size} from '../layout/index.ts'
 import type {Cursor} from '../frame/index.ts'
 import type {Color} from '../termio/index.ts'
+import type {DOMElement} from '../dom/index.ts'
 
 /** Application lifecycle controls exposed to components and hooks. */
 export type AppContextValue = {
@@ -67,6 +68,18 @@ export type TabStatus = {
   readonly indicator?: Color | null
   readonly status?: string | null
   readonly statusColor?: Color | null
+}
+
+/**
+ * Painted border-box metrics of an element in absolute screen coordinates.
+ * All-zero until the element is painted; a clipped-away or unmounted element
+ * reports zeros.
+ */
+export type BoxMetrics = {
+  readonly width: number
+  readonly height: number
+  readonly left: number
+  readonly top: number
 }
 
 /** Result of the active search highlight; the session computes the matches. */
@@ -125,6 +138,13 @@ export type TerminalContextValue = {
   readonly alternateScreen: boolean
   /** Claim the alternate-screen flag at `order`; the highest live order owns it. */
   claimAlternateScreen(active: boolean, order: number): TerminalClaim<boolean>
+  /**
+   * Subscribe to painted-metrics changes. The session notifies after a paint
+   * whose rects changed, never for an unchanged paint.
+   */
+  subscribeMetrics(listener: () => void): () => void
+  /** Painted metrics of `element` from the same rects used for hit testing; zeros when unpainted. */
+  getMetrics(element: DOMElement | null): BoxMetrics
 }
 
 /**

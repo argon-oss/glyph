@@ -23,6 +23,7 @@ export {
   type TerminalContextValue,
   type TerminalFocus,
   type TimingContextValue,
+  type BoxMetrics,
 } from './contexts.ts'
 export {GlyphError, type GlyphErrorInit} from './glyph-error.ts'
 export {parseStackFrames, type StackFrame} from './stack-frames.ts'
