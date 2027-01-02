@@ -28,7 +28,7 @@
 		"demo:agent": "node examples/agent.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
 		"typecheck": "tsc -p tsconfig.json",
-		"lint": "node scripts/lint.mjs",
+		"lint": "node scripts/lint.mjs && node scripts/lint-parity.mjs",
 		"audit:deps": "node scripts/audit-deps.mjs",
 		"generate:unicode": "node scripts/generate-unicode.mjs",
 		"prepublishOnly": "npm run audit:deps && npm run typecheck && npm test && npm run build"

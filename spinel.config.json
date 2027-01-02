@@ -1,0 +1,17 @@
+{
+  "layers": ["termio", "text", "layout", "dom", "renderer", "screen", "frame", "input", "components", "hooks"],
+  "layerRoot": "src",
+  "rootLayer": "session",
+  "crossLayerIndexOnly": true,
+  "importExtensions": true,
+  "externalImports": "deny",
+  "allowedExternalPackages": ["react", "react-reconciler"],
+  "platform": {
+    "react": {"allowedLayers": ["renderer", "components", "hooks", "session"]},
+    "node": {"allowedLayers": ["session"]},
+    "timers": {"allowedLayers": ["renderer", "input", "session"]},
+    "console": {"allowedLayers": ["renderer", "session"]},
+    "process": {"allowedLayers": ["session"]}
+  },
+  "ignore": ["examples/**"]
+}
