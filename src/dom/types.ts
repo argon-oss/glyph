@@ -89,6 +89,8 @@ export type ElementStyle = {
   readonly backgroundColor?: Color
   readonly opaque?: boolean
   readonly noSelect?: boolean | 'from-left-edge'
+  /** Paint-only vertical shift of children: positive moves children up by that many rows. Layout is unaffected. */
+  readonly contentOffsetY?: number
 }
 
 export type ElementAttributes = {

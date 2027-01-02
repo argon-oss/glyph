@@ -29,6 +29,11 @@
  *   outside the clip are skipped and horizontal lines are cut at the clip
  *   edge, never redrawn around the intersection. Hit rects of clipped
  *   descendants are intersected with the clip.
+ * - `contentOffsetY` is a paint-only shift: a container paints in place, but
+ *   its children paint shifted up by that many rows (finite, floored, default
+ *   0, may be negative, otherwise unclamped) against the container's fixed
+ *   padding-box clip, so scrolling needs no relayout and hit rects follow
+ *   the shifted, clipped children.
  */
 
 import {layoutText, plainText, textSegments, type BorderSide, type BorderStyle, type BorderText, type DOMElement, type ElementStyle} from '../dom/index.ts'
@@ -755,6 +760,12 @@ function paddingBox(element: DOMElement, rect: Rectangle): Rectangle {
   }
 }
 
+/** The paint-only child shift in rows; a non-finite direct DOM value coerces to 0, as for border text offsets. */
+function contentOffsetYOf(element: DOMElement): number {
+  const raw = element.style.contentOffsetY ?? 0
+  return Number.isFinite(raw) ? Math.floor(raw) : 0
+}
+
 function paintElement(
   element: DOMElement,
   parentX: number,
@@ -790,9 +801,13 @@ function paintElement(
   paintText(ctx.screen, element, rect, effectiveBackground, inheritedClip)
   const overflow = style.layout?.overflow ?? layout.getOverflow()
   const childClip = overflow === 'visible' ? inheritedClip : clipRect(paddingBox(element, rect), inheritedClip)
+  // Children paint from a shifted origin against the fixed clip above: the
+  // container itself stays put, and the existing clip intersection decides
+  // which shifted children paint and which hit rects they keep.
+  const childOriginY = rect.y - contentOffsetYOf(element)
   for (const child of element.children) {
     if (child.nodeName === '#text') continue
-    paintElement(child, rect.x, rect.y, ctx, effectiveBackground, childClip)
+    paintElement(child, rect.x, childOriginY, ctx, effectiveBackground, childClip)
   }
   const noSelect = style.noSelect
   if (noSelect === true || noSelect === 'from-left-edge') {

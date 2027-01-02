@@ -249,6 +249,8 @@ export type BorderProps = {
   opaque?: boolean
   noSelect?: boolean | 'from-left-edge'
   textWrap?: TextWrapMode
+  /** Paint-only vertical shift of children in rows; positive moves them up. Layout is unaffected. */
+  contentOffsetY?: number
 }
 
 export const BORDER_PROP_NAMES: readonly string[] = [
@@ -262,6 +264,7 @@ export const BORDER_PROP_NAMES: readonly string[] = [
   'opaque',
   'noSelect',
   'textWrap',
+  'contentOffsetY',
 ]
 
 export type BoxStyle = Omit<ElementStyle, 'layout' | 'text'>
@@ -283,6 +286,7 @@ export function boxStyleOf(p: BorderProps): BoxStyle {
     ...(p.opaque === undefined ? {} : {opaque: p.opaque}),
     ...(p.noSelect === undefined ? {} : {noSelect: p.noSelect}),
     ...(p.textWrap === undefined ? {} : {textWrap: p.textWrap}),
+    ...(p.contentOffsetY === undefined ? {} : {contentOffsetY: p.contentOffsetY}),
   }
   return style
 }

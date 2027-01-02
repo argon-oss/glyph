@@ -25,6 +25,7 @@ test('Box renders a glyph-box and maps layout, border and color props', () => {
         textWrap: 'truncate',
         marginTop: 1,
         opaque: true,
+        contentOffsetY: 3,
       },
       createElement(Text, null, 'hi'),
     ),
@@ -38,6 +39,7 @@ test('Box renders a glyph-box and maps layout, border and color props', () => {
     noSelect: true,
     textWrap: 'truncate',
     opaque: true,
+    contentOffsetY: 3,
     layout: {
       flexDirection: 'row',
       width: 20,

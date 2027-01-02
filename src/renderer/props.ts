@@ -100,6 +100,7 @@ const STYLE_KEYS: ReadonlySet<string> = new Set([
   'backgroundColor',
   'opaque',
   'noSelect',
+  'contentOffsetY',
 ])
 
 const LAYOUT_NUMBER_KEYS: ReadonlySet<string> = new Set([
@@ -359,6 +360,9 @@ function validateStyle(value: unknown): void {
       case 'borderDim':
       case 'opaque':
         requireBoolean(path, entry)
+        break
+      case 'contentOffsetY':
+        requireFiniteNumber(path, entry)
         break
       case 'noSelect':
         if (typeof entry !== 'boolean') requireEnum(path, entry, ['from-left-edge'])

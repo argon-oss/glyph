@@ -15,6 +15,7 @@ import {
 import {paint, type Painted} from '../../src/frame/index.ts'
 import {getCell, type Cell} from '../../src/screen/index.ts'
 import {defaultStyle, type Color} from '../../src/termio/index.ts'
+import {hitTest} from '../../src/input/index.ts'
 
 const RED: Color = {type: 'named', name: 'red'}
 const BLUE: Color = {type: 'named', name: 'blue'}
@@ -513,4 +514,83 @@ test('a wide cluster straddling the left clip edge is dropped whole', () => {
   // left=-6: the whole text is left of the clip; nothing paints.
   const outside = clippedRow('\u4e2db', -6)
   assert.equal(row(outside, 0), '     ')
+})
+
+function childAt(children: readonly DOMElement[], index: number): DOMElement {
+  const child = children[index]
+  assert.ok(child !== undefined)
+  return child
+}
+
+function offsetColumn(offset: number): {readonly painted: Painted; readonly app: DOMElement; readonly container: DOMElement; readonly children: DOMElement[]} {
+  const children: DOMElement[] = []
+  for (let index = 0; index < 10; index++) {
+    children.push(box({layout: {width: 5, height: 1}}, textBox(String(index), {layout: {width: 1, height: 1}})))
+  }
+  const container = box(
+    {contentOffsetY: offset, layout: {width: 5, height: 4, overflow: 'hidden', flexDirection: 'column'}},
+    ...children,
+  )
+  const app = root(container)
+  return {painted: paint(app, {width: 5, height: 6}), app, container, children}
+}
+
+test('contentOffsetY shifts children up inside a fixed overflow clip and hit rects follow', () => {
+  const {painted, app, container, children} = offsetColumn(3)
+  assert.deepEqual([0, 1, 2, 3, 4].map((y) => row(painted, y).trimEnd()), ['3', '4', '5', '6', ''])
+  // The container paints in place; shifted-out children have no rect.
+  assert.deepEqual(rectOf(painted, container), {x: 0, y: 0, width: 5, height: 4})
+  assert.equal(painted.rects.has(childAt(children, 0)), false)
+  assert.equal(painted.rects.has(childAt(children, 2)), false)
+  assert.equal(painted.rects.has(childAt(children, 7)), false)
+  assert.deepEqual(rectOf(painted, childAt(children, 3)), {x: 0, y: 0, width: 5, height: 1})
+  assert.deepEqual(rectOf(painted, childAt(children, 6)), {x: 0, y: 3, width: 5, height: 1})
+  // A click on a visible row hits the shifted child, never a clipped one.
+  assert.equal(hitTest(app, painted.rects, 2, 0), childAt(children, 3))
+  assert.equal(hitTest(app, painted.rects, 2, 3), childAt(children, 6))
+  // Below the container only the root is hit: no clipped child answers there.
+  assert.equal(hitTest(app, painted.rects, 2, 4), app)
+})
+
+test('contentOffsetY negative shifts children down from the given row', () => {
+  const {painted, children} = offsetColumn(-2)
+  assert.deepEqual([0, 1, 2, 3, 4].map((y) => row(painted, y).trimEnd()), ['', '', '0', '1', ''])
+  assert.deepEqual(rectOf(painted, childAt(children, 0)), {x: 0, y: 2, width: 5, height: 1})
+  assert.deepEqual(rectOf(painted, childAt(children, 1)), {x: 0, y: 3, width: 5, height: 1})
+  assert.equal(painted.rects.has(childAt(children, 2)), false)
+})
+
+test('contentOffsetY beyond the content height paints and rects no children', () => {
+  const {painted, container, children} = offsetColumn(99)
+  assert.deepEqual([0, 1, 2, 3].map((y) => row(painted, y).trimEnd()), ['', '', '', ''])
+  assert.equal(painted.rects.has(container), true)
+  for (const child of children) assert.equal(painted.rects.has(child), false)
+})
+
+test('contentOffsetY is floored and a non-finite direct value paints unshifted', () => {
+  const floored = offsetColumn(3.9)
+  assert.deepEqual([0, 1, 2, 3].map((y) => row(floored.painted, y).trimEnd()), ['3', '4', '5', '6'])
+  for (const offset of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const unshifted = offsetColumn(offset)
+    assert.deepEqual([0, 1, 2, 3].map((y) => row(unshifted.painted, y).trimEnd()), ['0', '1', '2', '3'], `offset ${offset}`)
+  }
+})
+
+test('contentOffsetY on a bordered overflow container clips shifted children to the padding box', () => {
+  const children: DOMElement[] = []
+  for (let index = 0; index < 6; index++) {
+    children.push(box({layout: {width: 4, height: 1}}, textBox(String(index), {layout: {width: 1, height: 1}})))
+  }
+  const container = box(
+    {border: 'single', contentOffsetY: 2, layout: {width: 6, height: 5, overflow: 'hidden', flexDirection: 'column'}},
+    ...children,
+  )
+  const painted = paint(root(container), {width: 6, height: 5})
+  assert.equal(row(painted, 0), '┌────┐')
+  assert.equal(row(painted, 1), '│2   │')
+  assert.equal(row(painted, 2), '│3   │')
+  assert.equal(row(painted, 3), '│4   │')
+  assert.equal(row(painted, 4), '└────┘')
+  assert.equal(painted.rects.has(childAt(children, 0)), false)
+  assert.deepEqual(rectOf(painted, childAt(children, 2)), {x: 1, y: 1, width: 4, height: 1})
 })

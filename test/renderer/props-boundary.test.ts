@@ -276,6 +276,14 @@ test('non-finite and non-integer borderText offsets are rejected', () => {
   assert.equal(fractional.message, 'glyph: style.borderText.offset must be an integer, got 1.5')
 })
 
+test('contentOffsetY must be a finite number at the renderer boundary', () => {
+  const nan = recordedError(h('glyph-box', {style: {contentOffsetY: Number.NaN}}))
+  assert.ok(nan instanceof TypeError)
+  assert.equal(nan.message, 'glyph: style.contentOffsetY must be a finite number, got NaN')
+  const word = recordedError(h('glyph-box', {style: {contentOffsetY: '3'}}))
+  assert.equal(word.message, 'glyph: style.contentOffsetY must be a finite number, got "3"')
+})
+
 test('a full valid style passes validation and reaches the DOM unchanged', () => {
   const style = {
     layout: {display: 'none', position: 'absolute', width: '50%', minWidth: 10, flexBasis: 'content'},
@@ -290,6 +298,7 @@ test('a full valid style passes validation and reaches the DOM unchanged', () =>
     backgroundColor: {type: 'named', name: 'blue'},
     opaque: true,
     noSelect: 'from-left-edge',
+    contentOffsetY: -2,
   }
   const m = mount(h('glyph-box', {style, textStyles: {dim: true}}))
   assert.deepEqual(find(m.root.element, 'glyph-box').style, {...style, text: {...style.text, dim: true}})
