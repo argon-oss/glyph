@@ -134,7 +134,7 @@ npm run audit:deps   # supply-chain invariant: pinned, allowlisted, script-free 
 npm test             # unit + golden tests
 npm run typecheck
 npm run lint         # contract linter (scripts/lint.mjs, no dependencies)
-npm run build
+npm run build              # emits dist/*.js plus dist/*.d.ts declarations (exports.types)
 npm run generate:unicode   # regenerate src/text/unicode-data.ts (manual, reviewed)
 ```
 

@@ -246,7 +246,7 @@ Owns `stdin`/`stdout`/`stderr` handles, lifecycle (`render`, `createRoot`, `unmo
 
 ## Public API
 
-The API is designed fresh — not source-compatible with `ink`. Migration mapping lives in `README.md`. Anything exported from `src/index.ts` is stable; anything else is internal and may change without notice.
+The API is designed fresh — not source-compatible with `ink`. Migration mapping lives in `README.md`. Anything exported from `src/index.ts` is stable; anything else is internal and may change without notice. The build (`tsconfig.build.json`, `declaration: true` under the same strictness, `rewriteRelativeImportExtensions`) emits `dist/*.d.ts` beside the JS, and `package.json` wires them through `"types"` and `exports["."].types`; `emitDeclarationOnly` is not used (it would suppress the JS in the single build pass) and declaration maps are not emitted (their sources are not shipped, `files: ["dist"]`).
 
 ## Dependencies
 
